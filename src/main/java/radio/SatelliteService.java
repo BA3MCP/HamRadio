@@ -142,18 +142,22 @@ final class SatelliteService {
         return Math.clamp(-rangeRate*hz/299792458.,-650,650);
     }
     static double satelliteSignal(RadioServer.Endpoint tx,RadioServer.Endpoint rx){
-        var src=tx.site(tx.t().txHz(),true);var dst=rx.site(rx.t().rxHz());
+        return satelliteSignal(tx,rx,rx.t().rxHz(),rx.t().rxMode());
+    }
+    /** One watched channel: the satellite downlink is evaluated on that frequency and mode. */
+    static double satelliteSignal(RadioServer.Endpoint tx,RadioServer.Endpoint rx,long rxHz,RadioCatalog.Mode rxMode){
+        var src=tx.site(tx.t().txHz(),true);var dst=rx.site(rxHz);
         if(src==null||dst==null)return -250;
         int key=trackingKey(tx,src);if(key==0||key!=trackingKey(rx,dst))return -250;
         long now=utc();Sat sat=CATALOG.stream().filter(s->s.id==key).findFirst().orElse(null);var l=look(key,now);
-        if(l==null||!RotatorControl.above(l.el())||sat==null||!sat.supportsTx(tx.t().mode)||!sat.supportsRx(tx.t().mode,rx.t().rxMode())||!sat.acceptsUplink(tx.t().txHz())||Math.abs(rx.t().rxHz()-sat.translated(tx.t().txHz()))>(sat.width==0?1000:200)||sat.tone!=0&&tx.t().tone!=2000+sat.tone)return -250;
+        if(l==null||!RotatorControl.above(l.el())||sat==null||!sat.supportsTx(tx.t().currentMode())||!sat.supportsRx(tx.t().currentMode(),rxMode)||!sat.acceptsUplink(tx.t().txHz())||Math.abs(rxHz-sat.translated(tx.t().txHz()))>(sat.width==0?1000:200)||sat.tone!=0&&tx.t().currentTone()!=2000+sat.tone)return -250;
         Orbit o=orbits.get(key);if(sat.sunlightOnly&&(o==null||!o.sunlight(now)))return -250;
         String a=src.ant(),b=dst.ant();
         if(tx.device()==null&&!a.equals("portable_yagi")||rx.device()==null&&!b.equals("rubber_duck")&&!b.equals("portable_yagi"))return -250;
         if(tx.device()!=null&&!"yagi".equals(a)&&src.rotator()==null||rx.device()!=null&&!"yagi".equals(b)&&dst.rotator()==null)return -250;
         var to=direction(l);
         double gainA=src.rotator()==null?RadioPhysics.yagi(src.direction().dot(to),true):src.gain(to)-RadioPhysics.coax(tx.t().txHz()/1e6,src.coax());
-        double gainB=b.equals("rubber_duck")?-8:dst.rotator()==null?RadioPhysics.yagi(dst.direction().dot(to),true):dst.gain(to)-RadioPhysics.coax(rx.t().rxHz()/1e6,dst.coax());
+        double gainB=b.equals("rubber_duck")?-8:dst.rotator()==null?RadioPhysics.yagi(dst.direction().dot(to),true):dst.gain(to)-RadioPhysics.coax(rxHz/1e6,dst.coax());
         double up=RadioPhysics.wattsDbm(tx.watts())+gainA+4-RadioPhysics.freeSpace(sat.up/1e6,l.range()*1000)+27;
         double down=36+gainB-RadioPhysics.freeSpace(sat.down/1e6,l.range()*1000)+27;
         return Math.min(up,down);

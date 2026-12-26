@@ -195,7 +195,14 @@ public final class RadioSelfTest {
         }
         require(RadioTuners.limit(ica,false,14_200_000)==0&&RadioTuners.limit(ica,true,14_200_000)>0&&RadioTuners.limit(RadioCatalog.BY_ID.get("ic_7300"),false,14_200_000)>0,"external and internal tuner distinction");
         require(Math.abs(RadioPhysics.dishGain(Math.cos(Math.PI/8))-RadioPhysics.dishGain(1)+10*Math.log10(2))<1e-9,"45-degree full half-power width");
-        var dual=RadioCatalog.BY_ID.get("th_d72a");var ab=new Tuning(dual);ab.second=437800000;long rx=ab.rxHz();ab.swap();require(ab.hz==rx&&ab.rxHz()==dual.home(),"A/B roles swap");
+        var dual=RadioCatalog.BY_ID.get("th_d72a");var ab=new Tuning(dual);ab.setB(437800000,RadioCatalog.Mode.FM);
+        require(ab.watches().size()==2&&ab.watching(dual.home())&&ab.watching(437800000),"dual watch monitors both channels");
+        ab.select(true);require(ab.currentHz()==437800000&&ab.rxHz()==437800000&&ab.txHz()==437800000,"A/B operates the stored second channel");
+        ab.select(false);require(ab.currentHz()==dual.home()&&ab.watches().size()==2,"A/B switches back and keeps both watched");
+        ab.enterB();require(ab.hz==437800000&&!ab.hasB(),"channel B borrows the single-channel controls");ab.leaveB();
+        require(ab.hz==dual.home()&&ab.second==437800000&&ab.hasB()&&ab.currentHz()==dual.home(),"leaving channel B restores both");
+        ab.select(true);require(Tuning.read(ab.tag(),dual).currentHz()==437800000,"selected channel persists");
+        ab.swap();require(ab.hz==437800000&&ab.second==dual.home(),"swap keeps both channels");
         for(var sat:SatelliteService.CATALOG)if(sat.id()==7530||sat.id()==24278){
             require(sat.invert()&&sat.supportsTx(RadioCatalog.Mode.LSB)&&sat.supportsRx(RadioCatalog.Mode.LSB,RadioCatalog.Mode.USB)&&!sat.supportsTx(RadioCatalog.Mode.FM),"linear mode "+sat.name());
             require(sat.acceptsUplink(sat.up()-sat.width())&&sat.acceptsUplink(sat.up()+sat.width())&&!sat.acceptsUplink(sat.up()+sat.width()+1),"linear range boundaries "+sat.name());
