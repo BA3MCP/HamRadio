@@ -960,14 +960,21 @@ final class RadioServer {
     }
     record Peak(long hz,String mode,int bandwidth,double dbm){}
     static List<Peak> spectrum(Endpoint rx){
-        long center=rx.t.currentHz();
+        long center=rx.t.currentHz(),now=rx.level().getGameTime();
         var dest=rx.site(center);var result=new ArrayList<Peak>();if(dest==null||!rx.hasPower(1))return result;
         for(var player:rx.level().players()){
-            Endpoint tx=endpoint(player,sessions.get(player.getUUID()));if(tx==null||!onAir(tx))continue;
-            double db;long carrier=tx.t.txHz();
-            if(tx.player==rx.player)db=-36;
-            else{Site src=tx.site(carrier,true);if(src==null)continue;db=link(rx.level(),carrier,tx.t.currentMode(),src,dest,tx.watts(),-200).signal;}
-            if(tx.player!=rx.player&&Math.abs(carrier-center)>25_000D)continue;
+            Endpoint tx=endpoint(player,sessions.get(player.getUUID()));if(tx==null)continue;
+            long carrier=tx.t.txHz();double db;
+            if(tx.player==rx.player){
+                // Own carrier: shown whenever the key is down, even with a repeater shift that moves it off the tuned frequency.
+                if(tx.session.txUntil<=now)continue;
+                db=-36;
+            }else{
+                if(!onAir(tx))continue;
+                Site src=tx.site(carrier,true);if(src==null)continue;
+                db=link(rx.level(),carrier,tx.t.currentMode(),src,dest,tx.watts(),-200).signal;
+                if(Math.abs(carrier-center)>25_000D)continue;
+            }
             result.add(new Peak(carrier,tx.t.currentMode().name(),tx.t.currentMode().bandwidth(),db));if(result.size()>=18)break;
         }return result;
     }

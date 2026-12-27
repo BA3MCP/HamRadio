@@ -1,67 +1,38 @@
-# HamRadio 3.2.2
-
-Minecraft 内的多人业余无线电模拟。先让两台设备通上，再尝试双频、中继、短波、FT8 和卫星。
-
-* Minecraft Java Edition：**26.2**
-* Fabric Loader：**0.20.1 或更高**
-* Java：**25**（源码构建 JDK 25）
-* Fabric API：**0.161.0+26.2 或更高**
-* Team Reborn Energy 5.0.0 已内置于主 JAR，无需另装
-* 协议：Apache-2.0
-* 仓库：[https://github.com/BA3MCP/HamRadio](https://github.com/BA3MCP/HamRadio)
-
-模组只发送游戏数据，不接入现实射频、JTDX 或 WSJT-X，也不采集你的现实地理位置。
-
-\---
+Minecraft Java Edition：26.2
+加载器：Fabric 0.20.1
+游戏运行 Java：25；源码构建 JDK：25。
 
 ## 本版本更新
 
+### 3.2.3
+
+* **在 B 上做的改动会生效**：选中 B 后设频率、改模式、选亚音、调频差、改步进、功率、静噪和尾音，退回 A 时不再被覆盖回旧值；A 的数据照旧原样保留。
+* **CTCSS／DCS 列表整页覆盖**：列表改在按钮之后绘制，铺满整页、不再被「下一信道／存储／载入／中继切换」压住；行数按窗口高度算，滚轮翻页与点选命中用同一套行距。
+* **发射时频谱出现载波**：按讲即由服务端送出载波峰值，不再要求通过发射门限；客户端在峰值表缺这一条时补上自己的发射峰。载波因中继频差落在 ±25 kHz 之外时，窗口左右边缘各画一条暗橙短标。
+
 ### 3.2.2
 
-**信道逻辑改为双频守候（UV‑K6 式）。** A、B 两路守候频道各自保存频率、模式、亚音、频差、步进、功率、静噪和尾音；接收同时守两个频率，各算一遍链路与噪声，取 SNR 更好的那路投递音频。发射、天调、驻波、耗电、FT8 排队与待发失效判定全部按当前频道走。以前是 A 只发、B 只收，现在两个频率都在收。
+* **信道逻辑改为双频守候**（UV‑K6 式）：A、B 两个守候频道各自保存频率、模式、亚音、频差、步进、功率、静噪和尾音，接收同时守两个频率，谁的信号好就听谁；发射、天调、驻波、耗电、FT8 排队与待发判定都按当前频道走。
+* **A/B 按钮**：「调谐」页原来的「选 B 为 A」换成「A/B」，作用等同于直接切换频率；第一次按下时把当前频率复制成 B 再切过去。按钮只出现在双段机上。
+* **频谱只显示当前频道**：服务端峰值与客户端中心统一取当前守候频率，切 A/B 时清空瀑布，不再出现按 A 计算、按 B 绘制导致峰值落在窗口外的情况。
+* **发射时显示载波尖峰**：没有实时基带帧（发射中或静默）时用服务端峰值按 ±8 kHz 合成一行，窗口内的峰值额外画一根橙色标线，状态字从「基带待机」改为「载波峰值」。
+* **CTCSS／DCS 下拉菜单**：信道页的「设 CTCSS Hz」「设 DCS」换成 `CTCSS ▾`、`DCS ▾`，5 列列表、滚轮翻页、点选即生效；CTCSS 列 50 个标准亚音，DCS 列 103 个标准码，首项都是「关」。
+* **信道载入到另一侧**：信道页新增「载入到 B」，双段机可把当前信道载入另一侧并直接切过去。
 
-**「选 B 为 A」改为「A/B」。** 按钮作用等同于直接切换频率：按一下当前频道换到另一路，调谐、模式、频谱、S 表、驻波表跟着走；第一次按下时把当前频率复制成 B 再切过去。只有双段机出现这个按钮。
+### 3.2.1
 
-**频谱只显示当前频道。** 服务端峰值与客户端中心统一取当前守候频率，切 A/B 时清空瀑布。原来峰值按 A 计算、中心按 B 绘制，双频机上别人的信号常常落在窗口外。
+* **FT8 发射时长修正**：由 0.6 秒（12 tick）改为 12.65 秒（253 tick），与 300 tick 的 15 秒时隙精确对齐，发射状态和音频不再刚响即断。
+* **FT8 列表回显本台报文**：发射后在报文列表显示自己发出的 CQ／通联报文，前缀 `TX`、淡黄底色，与收到的信号区分，方便确认真实发出了什么。
+* **依赖版本约束放宽**：Fabric Loader、Minecraft、Fabric API 由精确匹配改为最低版本要求，更新版加载器和 API 不再被拒绝加载。
+* 修正元数据作者字段。
 
-**发射时的载波尖峰。** 基带 FFT 只在收到音频帧且未按讲时绘制，一发射就清屏。现在没有实时帧时改用服务端峰值按 ±8 kHz 合成一行，窗口内的载波额外画一根橙色标线，状态字从「基带待机」改为「载波峰值」。
+### 3.2.0
 
-**CTCSS／DCS 改为下拉菜单。** 信道页去掉「设 CTCSS Hz」「设 DCS」两个输入框按钮，换成 `CTCSS ▾`、`DCS ▾`：覆盖整页的 5 列列表、滚轮翻页、点一下即生效。CTCSS 列 50 个标准亚音（67.0–254.1 Hz），DCS 列 103 个标准码，首项都是「关」。
-
-**信道可载入到另一侧。** 信道页新增「载入到 B」，双段机把当前信道载入另一路并直接切过去。
-
-### 3.2.1（上一版）
-
-**FT8 发射时长修正。** 由 0.6 秒（12 tick）改为 12.65 秒（253 tick），与 300 tick 的 15 秒时隙精确对齐。
-
-**FT8 列表回显本台报文。** 前缀 `TX`、淡黄底色，与收到的信号区分。
-
-**依赖版本约束放宽。** Fabric Loader、Minecraft、Fabric API 由精确匹配改为最低版本要求。
-
-修正元数据作者字段。
-
-### 3.2.0（更早，仍适用于本版）
-
-|改动|说明|
-|-|-|
-|雨衰|改用 ITU‑R P.838 模型，按降雨强度计算，仅作用于 10 GHz 以上|
-|传播细节|新增 SSB 群时延、八木天线高度因子、天线互耦|
-|传播系数外置|移到 `data/hamradio/propagation.json`，可直接修改，无需重新编译|
-|噪声默认值|默认使用乡村环境噪声|
-|D‑STAR／C4FM|降级为仅载波|
-
-### 升级到 3.2.2
-
-1. 停服，备份整个世界、`config`、上一版主模组和已装扩展。
-2. 双端移出旧主 JAR，放入 `hamradio-3.2.2.jar`。同一个 `mods` 不留两个主 JAR。
-3. 保持原 Fabric API 和兼容扩展；不清存档、配置，不重开世界。
-4. 无需预先打掉任何设备：保留注册 ID、设备身份、原有接线和兼容扩展入口。
-
-旧天线或云台若提示净空不足，先按坐标清障、原地恢复；只有无法清障才拆迁该天线并只重接它的馈线。旧设备装过的外置天调留在原位，内置模式不依赖它，也不会自动返还。
-
-**回退**：关闭双方，恢复旧 JAR、对应世界与配置备份。**不要用旧版直接打开 3.2.2 生成过的世界，回退请使用备份世界。**
-
-\---
+* 雨衰改用 **ITU‑R P.838** 模型，按降雨强度计算，仅作用于 10 GHz 以上。
+* 新增 SSB 群时延、八木天线高度因子、天线互耦。
+* 传播系数外置到 `data/hamradio/propagation.json`，可直接修改，无需重新编译。
+* 默认使用乡村环境噪声。
+* D‑STAR／C4FM 降级为仅载波。
 
 ## 模组特性
 
@@ -70,12 +41,10 @@ Minecraft 内的多人业余无线电模拟。先让两台设备通上，再尝�
 * **真实传播骨架。** 弯曲地球上的多层一至三跳天波、D 层吸收、地波、电离层散射、流星余迹散射、偶发 E、卫星转发，外加大气与空间天气事件。
 * **完整的台站链。** 发电 → 储能 → 馈线 → 电台 → 天线，FE 计费，积灰与天气影响产量。
 * **文字与图像通信。** AX.25 的 APRS 定位报文、30 秒时隙的 FT8 与自动应答、43 项模式的 SSTV。
-* **双频守候。** A、B 两路同时接收，当前频道前有 ▶ 标记，「A/B」一键直接切换频率。
+* **双频守候。** A、B 两路同时接收，当前频道前有 ▶ 标记，「A/B」一键直接切换频率，在任一路上改的频率与亚音都会写回该路。
 * **可视化。** 指针 S 表、驻波表、基带 FFT、瀑布、3K 眼镜的路径可视化、个人面板的电离层剖面。
 * **不碰现实。** 不发真实射频、不进 APRS‑IS、不读现实坐标、不存语音；卫星轨道走公开 TLE。
 * **可服务器化。** 无必需管理员命令，多人权限按方块交互判定，服主可用 `hamradio.json` 调传播、噪声、卫星观测点和 FT8 自动应答。
-
-\---
 
 ## 实现的内容
 
@@ -115,120 +84,86 @@ Minecraft 内的多人业余无线电模拟。先让两台设备通上，再尝�
 * 指针 S 表（短波 S9 = −73 dBm、30 MHz 以上 −93 dBm）、驻波表、平均／峰值、基带 FFT ±8 kHz、宽带估算 ±25 kHz。
 * 空间天气七类事件、电离层剖面视图、流星与流星雨、行进电离层扰动。
 
-\---
+### 机型扩展
 
-## 玩法
+机型扩展入口为 `hamradio:models\_v1`（`radio.api.ModelExtension`，API 1）。将兼容扩展的同一 JAR 放入双端 `mods`；硬锁某个主模组版本的扩展须与该版本配套使用。卸载前取回基座内物品、关闭服务器、备份世界再从双端移除模组；移除后自定义设备和接线不能保留。
 
-### 1\. 两台手台，先通上
+### 42 款电台：原厂资料、实体资源和操作页对照
 
-1. 工作台做一台双段手台加一根胶棒，或从「HamRadio」创造分类取。
-2. 手持手台右键，到「电台」点「胶棒」安装。
-3. 双方「调谐」输入 **145.500 MHz**、**FM**，频差 0、CTCSS／DCS 关闭、静噪低档。
-4. 「电台」启用麦克风，按住 **B** 说话，松手。
+这一表格记录机身外观参考。电台直接使用通用功能页。`item/` 和 `block/` 是主 JAR 的 `assets/hamradio/models/` 下的模型；台机烧毁模型在 `special/`，手台附件与基座组合在 `item/`。驻波列是游戏显示方案；独立的游戏诊断不是原机面板仪表。部分机型的原厂完整照片未能取得，侧背板与铭牌作像素化近似；资料入口不等于逐机照片已全数核验。
 
-站得近一点，别隔在厚地下室两侧。有 RX 却听不见，先查游戏音量、音频设备和亚音。
+|模组 ID（`hamradio:`）|机壳与分屏|模型与贴图|实体面板上的主要控件|驻波位置|厂商资料|
+|-|-|-|-|-|-|
+|`uv\_5r`|左座／数字键／横栅  1 屏区|`item/uv\_5r`  `radio30/uv\_5r.png`|MENU、▲、▼、A/B|仅游戏诊断|[BaoFeng UV‑5R](https://www.baofengradio.com/products/uv‑5r)|
+|`uv\_k5`|左座／数字键／冲孔格栅  1 屏区|`item/uv\_k5`  `radio30/uv\_k5.png`|M、▲、▼、A/B|仅游戏诊断|[泉盛资料入口](http://www.qsfj.com/)|
+|`uv\_k6`|左座／数字键／冲孔格栅  1 屏区|`item/uv\_k6`  `radio30/uv\_k6.png`|M、▲、▼、A/B|仅游戏诊断|[泉盛资料入口](http://www.qsfj.com/)|
+|`ft\_60r`|左座／数字键／阶梯格栅  1 屏区|`item/ft\_60r`  `radio30/ft\_60r.png`|V/M、▲、▼、BAND|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft\_65r`|左座／数字键／横栅  1 屏区|`item/ft\_65r`  `radio30/ft\_65r.png`|F、▲、▼、V/M|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft\_70dr`|左座／数字键／阶梯格栅  1 屏区|`item/ft\_70dr`  `radio30/ft\_70dr.png`|MODE、BAND、V/M、DIAL|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft5dr`|左座／触屏／横栅  1 屏区|`item/ft5dr`  `radio30/ft5dr.png`|A/B、MODE、BAND、V/M|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft\_4xr`|左座／数字键／阶梯格栅  1 屏区|`item/ft\_4xr`  `radio30/ft\_4xr.png`|F、▲、▼、BAND|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft\_25r`|左座／数字键／阶梯格栅  1 屏区|`item/ft\_25r`  `radio30/ft\_25r.png`|F、▲、▼、V/M|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`id\_50a`|左座／导航键／横栅  1 屏区|`item/id\_50a`  `radio30/id\_50a.png`|MODE、ENT、V/M、BAND|仅游戏诊断|[Icom ID‑50A](https://www.icomjapan.com/lineup/products/ID‑50A/)|
+|`id\_52a\_plus`|左座／导航键／横栅  1 屏区|`item/id\_52a\_plus`  `radio30/id\_52a\_plus.png`|MODE、ENT、QUICK、BAND|仅游戏诊断|[Icom ID‑52APLUS](https://www.icomjapan.com/lineup/products/ID‑52APLUS/)|
+|`ic\_t10`|左座／精简键／横栅  1 屏区|`item/ic\_t10`  `radio30/ic\_t10.png`|MODE、▲、▼、V/M|仅游戏诊断|[Icom IC‑T10](https://www.icomjapan.com/lineup/products/IC‑T10/)|
+|`ic\_v86`|左座／精简键／竖栅  1 屏区|`item/ic\_v86`  `radio30/ic\_v86.png`|V/M、▲、▼、SQL|仅游戏诊断|[Icom IC‑V86](https://www.icomjapan.com/lineup/products/IC‑V86/)|
+|`ic\_u86`|左座／精简键／竖栅  1 屏区|`item/ic\_u86`  `radio30/ic\_u86.png`|V/M、▲、▼、SQL|仅游戏诊断|[Icom 设备支持](https://www.icomjapan.com/support/)|
+|`th\_d72a`|右座／数字键／冲孔格栅  1 屏区|`item/th\_d72a`  `radio30/th\_d72a.png`|MENU、ENT、A/B、BAND|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`th\_d74a`|右座／数字键／阶梯格栅  1 屏区|`item/th\_d74a`  `radio30/th\_d74a.png`|MENU、ENT、A/B、MODE|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`th\_d75a`|右座／数字键／阶梯格栅  1 屏区|`item/th\_d75a`  `radio30/th\_d75a.png`|MENU、ENT、A/B、MODE|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`ic\_2730a`|分体  1 屏区|`block/ic\_2730a`  `radio30/ic\_2730a.png`|DIAL、MAIN、V/M、BAND、SQL、DIAL|仅游戏诊断|[Icom IC‑2730A](https://www.icomjapan.com/lineup/products/IC‑2730A/)|
+|`ic\_705`|便携  1 屏区|`block/ic\_705`  `radio30/ic\_705.png`|AF/SQL、TUNING、MENU、MODE、BAND|屏内条形驻波|[Icom IC‑705](https://www.icomjapan.com/lineup/products/IC‑705/)|
+|`ic\_7100`|分体  1 屏区|`block/ic\_7100`  `radio30/ic\_7100.png`|TUNING、MENU、MODE、BAND、AF/SQL|屏内条形驻波|[Icom IC‑7100USA](https://www.icomjapan.com/lineup/products/IC‑7100USA/)|
+|`ic\_718`|正面扬声器  1 屏区|`block/ic\_718`  `radio30/ic\_718.png`|AF、RF、TUNING、MODE、BAND、V/M|屏内条形驻波|[Icom IC‑718](https://www.icomjapan.com/lineup/products/IC‑718/)|
+|`ic\_7300`|台式散热  1 屏区|`block/ic\_7300`  `radio30/ic\_7300.png`|POWER、AF/RF、TUNE、TUNING、MENU、MODE、BAND|屏内条形驻波|[Icom IC‑7300EUR](https://www.icomjapan.com/lineup/products/IC‑7300EUR/)|
+|`ic\_7300mk2`|台式散热  1 屏区|`block/ic\_7300mk2`  `radio30/ic\_7300mk2.png`|POWER、AF/RF、TUNE、TUNING、MENU、MODE、BAND|屏内条形驻波|[Icom IC‑7300MK2](https://www.icomjapan.com/lineup/products/IC‑7300MK2/)|
+|`ic\_7610`|台式散热  1 屏区|`block/ic\_7610`  `radio30/ic\_7610.png`|POWER、AF/RF、TUNE、TUNING、MAIN、MENU、BAND、MODE|屏内条形驻波|[Icom IC‑7610](https://www.icomjapan.com/lineup/products/IC‑7610/)|
+|`ic\_7760`|分体  2 屏区|`block/ic\_7760`  `radio30/ic\_7760.png`|POWER、MENU、MODE、BAND、TUNING、TUNE、AF/RF|屏内条形驻波|[Icom IC‑7760](https://www.icomjapan.com/lineup/products/IC‑7760/)|
+|`ic\_905`|分体  1 屏区|`block/ic\_905`  `radio30/ic\_905.png`|AF SQL、TUNING、MENU、BAND、MODE|屏内条形驻波|[Icom IC‑905](https://www.icomjapan.com/lineup/products/IC‑905/)|
+|`ic\_9700`|台式散热  1 屏区|`block/ic\_9700`  `radio30/ic\_9700.png`|POWER、AF/RF、TUNING、MAIN、MENU、MODE、BAND|屏内条形驻波|[Icom IC‑9700](https://www.icomjapan.com/lineup/products/IC‑9700/)|
+|`ft\_2980r`|车台散热  1 屏区|`block/ft\_2980r`  `radio30/ft\_2980r.png`|VOL、SQL、DIAL、MHz、REV、D/M|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft\_710`|台式散热  1 屏区|`block/ft\_710`  `radio30/ft\_710.png`|POWER、AF、TUNE、FUNC、TUNING、MODE、BAND|屏内条形驻波|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft\_891`|分体  1 屏区|`block/ft\_891`  `radio30/ft\_891.png`|A/B、TUNING、MULTI、A、B、C|屏内条形驻波|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft\_991a`|台式散热  1 屏区|`block/ft\_991a`  `radio30/ft\_991a.png`|POWER、AF/RF、TUNING、TUNE、MODE、BAND、F/M|屏内条形驻波|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ftdx10`|台式散热  1 屏区|`block/ftdx10`  `radio30/ftdx10.png`|TUNING、AF、TUNE、POWER、MODE、BAND、FUNC|屏内条形驻波|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ftdx101d`|台式散热  1 屏区|`block/ftdx101d`  `radio30/ftdx101d.png`|POWER、AF、TUNE、MAIN、SUB、MODE、BAND、FUNC|屏内指针驻波|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ftm\_300dr`|分体  1 屏区|`block/ftm\_300dr`  `radio30/ftm\_300dr.png`|DIAL、DIAL、BAND、MODE、V/M、A/B|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ftm\_500dr`|分体  1 屏区|`block/ftm\_500dr`  `radio30/ftm\_500dr.png`|DIAL、VOL、BAND、GM、MODE、A/B|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`g90`|分体  1 屏区|`block/g90`  `radio30/g90.png`|AF、TUNING、TUNE、MODE、BAND、FUNC|屏内条形驻波|[Xiegu G90 产品资料](https://xiegu.eu/product/xiegu‑g90/)|
+|`tm\_v71a`|分体  1 屏区|`block/tm\_v71a`  `radio30/tm\_v71a.png`|DIAL、VOL SQL、BAND、VFO、MR、F|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`tm\_d710ga`|分体  1 屏区|`block/tm\_d710ga`  `radio30/tm\_d710ga.png`|DIAL、VOL、A/B、VFO、MR、F、MSG|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`ts\_590sg`|台式散热  1 屏区|`block/ts\_590sg`  `radio30/ts\_590sg.png`|AF、TUNE、TUNING、MODE、BAND、M/V、MENU|屏内条形驻波|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`ts\_890s`|台式散热  1 屏区|`block/ts\_890s`  `radio30/ts\_890s.png`|POWER、TUNE、TUNING、AF/RF、MODE、BAND、MENU|屏内条形驻波|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`ts\_990s`|台式散热  2 屏区|`block/ts\_990s`  `radio30/ts\_990s.png`|POWER、TUNE、MAIN、SUB、MODE、BAND、MENU、AF/RF|屏内指针驻波|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`repeater`|机架  1 屏区|`block/repeater`  `radio30/repeater.png`|SET、A、B|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
 
-### 2\. 从手台搭到固定台站
+## 安装
 
-1. 平地立风机或露天放太阳能板，摆储能电池。
-2. 用电线连接 **发电设备 → 电池**，再从电池接 **电台／基座**。不能一段发电机直连电台代替储能。
-3. 打开储能开关，确认顶灯绿、电量条正常，再开台机。
-4. 选与波段匹配的天线，无遮挡处预览（蓝色）后放下。
-5. 拿同轴线卷点台机和天线，自动分配端口。
-6. 从 **14.200 MHz USB** 开始双固定台测试，用天调确认发射机端 SWR。
+1. 安装上述 Minecraft 版本和加载器。
+2. 将发布 JAR 放入该游戏实例的 mods 文件夹。
+3. Fabric API 使用 0.161.0+26.2 或更高版本；Team Reborn Energy 5.0.0 已内置于主 JAR，无需另装。
+4. 启动该实例，在模组列表中确认已加载。
+5. Fabric Loader 0.20.1 或更高版本均可加载本模组，无需再安装额外版本的 Loader JAR。
 
-距离变大时依次看天线方向、馈线损耗、遮挡、游戏电离层和信噪，而不是只拉高功率。
+## 从源码构建
 
-### 3\. 双频守候与中继
+解压完整源码 ZIP，使用上面列出的构建 JDK，在工程目录执行：
 
-* 双段机两路守候同时收，▶ 标在当前频道前；点「A/B」直接换当前频道，调谐、频谱、S 表、发射跟着走。
-* 想做分频操作，把两路设成不同频率，需要发哪一路就切到哪一路再按讲。
-* 地面中继独立 TX／RX 端口各接一副天线，先 TX 后 RX。中继页设同一波段内的上行、下行频率和 CTCSS。
-* 中继只转发一次，不循环级联；结束时五个 20 ms 空白帧，期间保持 RX。
+* Windows：`gradlew.bat build`
+* Linux 或 macOS：`sh ./gradlew build`
 
-### 4\. 短波、天调与空间天气
+首次构建需要联网下载 Gradle 与依赖。发布文件位于对应模块构建任务的输出目录，请使用经验证的模组 JAR。
 
-* 20 m 用 14.200 MHz USB，天线按 20 m 设好，天调匹配后看驻波表。
-* 传播吃游戏时钟：一个昼夜 24,000 tick，约 20 分钟现实时间，等效约 72 倍日变化。
-* 太阳活动增强抬 F 层，耀斑增吸收，地磁暴压临界频率，偶发 E 偶尔让 6 m 单跳。
-* 个人面板的「当前电离层」显示电子密度切片，橙点是流星余迹剖面。
+## 文档
 
-### 5\. FT8
+* 功能说明与常见问题（32 节功能说明 + 31 条 FAQ）：`HamRadio-3.2.3-功能说明与常见问题.md`
+* 版本与介绍（本版本更新、模组特性、实现的内容、玩法、文档链接、画廊）：`HamRadio-3.2.3-版本与介绍.md`
+* 仓库主页：<https://github.com/BA3MCP/HamRadio>
+* APRS 细节：<https://github.com/BA3MCP/HamRadio/blob/main/art/docs/APRS.md>
+* 音频设计：<https://github.com/BA3MCP/HamRadio/blob/main/art/docs/AUDIO-DESIGN.md>
+* Fabric 兼容边界：<https://github.com/BA3MCP/HamRadio/blob/main/art/docs/FABRIC-COMPATIBILITY.md>
+* 3.2.0 传播模型：<https://github.com/BA3MCP/HamRadio/blob/main/art/docs/PROPAGATION-3.2.0.md>
 
-1. 「电台」设本台呼号与网格（`FN20`／`FN20aa`／`FN20aa12`）。
-2. 同频切 FT8，双频机同时核对 B 的接收频率与调制。
-3. 「报文」页选 CQ 或直接点 Tx 排队，等下一个 300 tick 边界。
-4. 自己发出的报文以 `TX` 前缀、淡黄底色回到列表，能直接看出真实发出了什么。
+## 验证记录
 
-### 6\. APRS
-
-2 m 调到同一 144–148 MHz 频点切 APRS，或在短波上 10.1476 MHz。填呼号、写 1–45 字报文，正文自动附游戏坐标 `\\\\\\\\\\\\\\\[x,z]`。要数字转发就选 `WIDE1-1,WIDE2-1`，中间的台必须同频、通电、开「分组转发」。
-
-### 7\. SSTV 传图
-
-「报文」旁的 SSTV 页导入图片（PNG／JPEG／BMP／GIF 首帧，≤16 MiB、≤1200 万像素），选模式发射；接收侧开「收听开关」，解码完整后「保存 PNG」。图片和本地路径都留在客户端。
-
-### 8\. 卫星与《追星》
-
-1. 合成个人面板，进《追星》选星，看上下行、仰角与过境。
-2. ISS 例：上行 145.990 MHz、下行 437.800 MHz、CTCSS 67.0 Hz，便携八木；上行放 A，切到 A 再按讲，B 上的下行同时能听到。
-3. 线性星要单边带：AO‑7 Mode B 上行 LSB 下行 USB，FO‑29 上行 145.900–146.000 LSB、下行 435.800–435.900 USB。
-4. 云台八木可在电台端选同一颗星自动跟踪，不改频、不按讲。
-
-胶棒只能收，不能上星发射。
-
-### 9\. 戴眼镜看电波
-
-3K 眼镜合成：铁锭、玻璃、铁锭 / 玻璃、红石粉、玻璃。主手对空右键进入观察，右键或收起退出。青绿直达、红为遮挡、嫩绿地波、青蓝／蓝／淡紫为单／双／三跳天波、粉紫散射、暖金流星、浅青绿偶发 E、橙中继两段、紫卫星示意。它不显示报文、呼号或语音。
-
-\---
-
-## 现在还不能做的事
-
-* 不接现实电台、声卡发射、JTDX／WSJT‑X、APRS‑IS。
-* 不读取或转换现实地理位置；卫星观测点是服务器配置的固定坐标。
-* 没有固件仿真、完整电磁求解、实时电离层或地区统计；轨道预测不是实时测量。
-* D‑STAR／C4FM 只有载波，没有语音内容。
-* 数字 SSTV 不在范围。
-* 不支持 1.20.1、网易版、NeoForge、基岩版。
-
-\---
-
-## 文档链接
-
-* 仓库主页与完整手册：[https://github.com/BA3MCP/HamRadio](https://github.com/BA3MCP/HamRadio)
-* 中文 README（本文件的事实来源）：[https://github.com/BA3MCP/HamRadio/blob/main/README.md](https://github.com/BA3MCP/HamRadio/blob/main/README.md)
-* APRS 细节：[https://github.com/BA3MCP/HamRadio/blob/main/art/docs/APRS.md](https://github.com/BA3MCP/HamRadio/blob/main/art/docs/APRS.md)
-* 音频设计（音色、滤波、SNR 门限、SSTV 模式核对）：[https://github.com/BA3MCP/HamRadio/blob/main/art/docs/AUDIO-DESIGN.md](https://github.com/BA3MCP/HamRadio/blob/main/art/docs/AUDIO-DESIGN.md)
-* Fabric 兼容边界（Tech Reborn 供电等级与接法验证范围）：[https://github.com/BA3MCP/HamRadio/blob/main/art/docs/FABRIC-COMPATIBILITY.md](https://github.com/BA3MCP/HamRadio/blob/main/art/docs/FABRIC-COMPATIBILITY.md)
-* 3.2.0 传播模型：[https://github.com/BA3MCP/HamRadio/blob/main/art/docs/PROPAGATION-3.2.0.md](https://github.com/BA3MCP/HamRadio/blob/main/art/docs/PROPAGATION-3.2.0.md)
-* 功能与常见问题（同目录另一份文档）：`HamRadio-3.2.2-功能说明与常见问题.md`
-
-**前置与可选同装**
-
-* Fabric API 0.161.2+26.2：[https://modrinth.com/mod/fabric-api/version/0.161.2+26.2](https://modrinth.com/mod/fabric-api/version/0.161.2+26.2)
-* Core Utilities 2.0.4（Fabric 26.2）：[https://www.curseforge.com/minecraft/mc-mods/core-utilities/files/9774037](https://www.curseforge.com/minecraft/mc-mods/core-utilities/files/9774037)
-* Tech Reborn 6.1.1（Fabric 26.2）：[https://modrinth.com/mod/techreborn/version/YsPVZIsK](https://modrinth.com/mod/techreborn/version/YsPVZIsK)
-* RebornCore 6.1.1：[https://modrinth.com/mod/reborncore/version/xiERLsCF](https://modrinth.com/mod/reborncore/version/xiERLsCF)
-
-**物理与卫星参考**
-
-* ITU‑R P.533：[https://www.itu.int/rec/R-REC-P.533/en](https://www.itu.int/rec/R-REC-P.533/en)
-* NOAA 电离层：[https://www.spaceweather.gov/phenomena/ionosphere](https://www.spaceweather.gov/phenomena/ionosphere)
-* NOAA 太阳耀斑与无线电黑障：[https://www.spaceweather.gov/phenomena/solar-flares-radio-blackouts](https://www.spaceweather.gov/phenomena/solar-flares-radio-blackouts)
-* NOAA 地磁暴：[https://www.spaceweather.gov/phenomena/geomagnetic-storms](https://www.spaceweather.gov/phenomena/geomagnetic-storms)
-* NOAA 太阳辐射风暴：[https://www.spaceweather.gov/phenomena/solar-radiation-storm](https://www.spaceweather.gov/phenomena/solar-radiation-storm)
-* ARISS 现状：[https://www.ariss.org/current-status-of-iss-stations.html](https://www.ariss.org/current-status-of-iss-stations.html)
-* AMSAT 状态：[https://www.amsat.org/status/](https://www.amsat.org/status/)
-* AMSAT 线性转发器：[https://www.amsat.org/live-linear-satellites/](https://www.amsat.org/live-linear-satellites/)
-* CelesTrak 根数：[https://celestrak.org/NORAD/elements/](https://celestrak.org/NORAD/elements/)
-* Icom IC‑7760 产品资料：[https://www.icomjapan.com/lineup/products/IC-7760/](https://www.icomjapan.com/lineup/products/IC-7760/)
-
-**验证边界**
-
-已通过 Gradle 构建、加载器元数据、Minecraft 目标版本和 Java 字节码检查；已完成游戏启动和游戏内功能测试。
-
-APRS、指针 S 表、FFT 瀑布、3.2.0 起新增的传播与噪声相关改动仅做离线检查。界面实机布局、实际联机、硬件电键和声卡、Core Utilities、Tech Reborn 与 RebornCore 的同装玩法及帧率已测。Tech Reborn 供电等级和接法的验证边界见 `art/docs/FABRIC-COMPATIBILITY.md`。
-
-文中频率、功率、驻波上限、耗电为游戏参数，与原厂规格无关。**不要在真正的硬件上照抄游戏频率。**
-
+已通过 Gradle 构建、加载器元数据、Minecraft 目标版本和 Java 字节码检查。已完成游戏启动和游戏内功能测试。APRS、指针S表、FFT瀑布、新增传播与噪声相关改动仅做离线检查；界面实机布局、实际联机、硬件电键和声卡、Core Utilities、Tech Reborn 和 RebornCore 的同装玩法及帧率未测。Tech Reborn 供电等级和接法的验证边界见源码内 `art/docs/FABRIC‑COMPATIBILITY.md`。

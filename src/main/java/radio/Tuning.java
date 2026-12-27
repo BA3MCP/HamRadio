@@ -14,10 +14,9 @@ final class Tuning {
     /** Which of the two watched channels the operator is currently on. */
     boolean bSelected;
     private boolean inB;
-    private long stashHz,stashSecond;
-    private Mode stashMode,stashModeB;
+    private long stashHz;
+    private Mode stashMode;
     private int stashOffset,stashTone,stashSquelch,stashStep,stashPower,stashTail;
-    private int stashOffsetB,stashToneB,stashSquelchB,stashStepB,stashPowerB,stashTailB;
 
     int step=5, power=1, squelch=0, offset, tone, memory;
     Mode mode;
@@ -84,16 +83,15 @@ final class Tuning {
         if(inB||!hasB())return;
         inB=true;
         stashHz=hz;stashMode=mode;stashOffset=offset;stashTone=tone;stashSquelch=squelch;stashStep=step;stashPower=power;stashTail=tail;
-        stashSecond=second;stashModeB=modeB;stashOffsetB=offsetB;stashToneB=toneB;stashSquelchB=squelchB;stashStepB=stepB;stashPowerB=powerB;stashTailB=tailB;
         hz=second;mode=modeB;offset=offsetB;tone=toneB;squelch=squelchB;step=stepB;power=powerB;tail=tailB;
         second=0;modeB=null;
     }
     void leaveB(){
         if(!inB)return;
         inB=false;
+        // Channel B was edited in the shared fields; write it back, then restore A only.
         second=hz;modeB=mode;offsetB=offset;toneB=tone;squelchB=squelch;stepB=step;powerB=power;tailB=tail;
         hz=stashHz;mode=stashMode;offset=stashOffset;tone=stashTone;squelch=stashSquelch;step=stashStep;power=stashPower;tail=stashTail;
-        second=stashSecond;modeB=stashModeB;offsetB=stashOffsetB;toneB=stashToneB;squelchB=stashSquelchB;stepB=stashStepB;powerB=stashPowerB;tailB=stashTailB;
     }
     void swap(){createB();long f=second;second=hz;hz=f;Mode m=modeB;modeB=m;mode=m;
         int o=offset;offset=offsetB;offsetB=o;int t=tone;tone=toneB;toneB=t;int p=power;power=powerB;powerB=p;

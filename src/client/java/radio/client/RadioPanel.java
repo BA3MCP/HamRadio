@@ -26,6 +26,7 @@ final class RadioPanel extends Screen {
     private final NeedleMeter needle=new NeedleMeter();
     private boolean peakMeter,wideSpectrum;
     private int toneMenu,toneScroll;
+    private static final int TONE_COLS=5,TONE_HEAD=66,TONE_TOP=86,TONE_ROW=12;
     private static final double[] CTCSS={67.0,69.3,71.9,74.4,77.0,79.7,82.5,85.4,88.5,91.5,94.8,97.4,100.0,103.5,107.2,110.9,114.8,118.8,123.0,127.3,131.8,136.5,141.3,146.2,151.4,156.7,159.8,162.2,165.5,167.9,171.3,173.8,177.3,179.9,183.5,186.2,189.9,192.8,196.6,199.5,203.5,206.5,210.7,218.1,225.7,229.1,233.6,241.8,250.3,254.1};
     private static final int[] DCS={23,25,26,31,32,36,43,47,51,53,54,65,71,72,73,74,114,115,116,122,125,131,132,134,143,145,152,155,156,162,165,172,174,205,212,223,225,226,243,244,245,246,251,252,255,261,263,265,266,271,274,306,311,315,325,331,332,343,346,351,356,364,365,371,411,412,413,423,431,432,445,446,452,454,455,462,464,465,466,503,506,516,523,526,532,546,565,606,612,624,627,631,632,654,662,664,703,712,723,731,732,734,743,754};
     private long noiseHighlightUntil;
@@ -177,9 +178,9 @@ final class RadioPanel extends Screen {
     @Override public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event,boolean twice){
         if(toneMenu>0&&event.button()==0&&!twice){
             double x=event.x()-left,y=event.y()-top;
-            int cols=5,rows=Math.max(3,(h-70)/11),cell=(w-16)/cols;
-            if(y<64||y>=64+rows*11||x<8||x>=8+cols*cell){toneMenu=0;rebuild();return true;}
-            int index=toneScroll*cols+(int)((y-64)/11)*cols+(int)((x-8)/cell);
+            int rows=toneRows(),cell=(w-16)/TONE_COLS;
+            if(y<TONE_TOP||y>=TONE_TOP+rows*TONE_ROW||x<8||x>=8+TONE_COLS*cell){toneMenu=0;rebuild();return true;}
+            int index=toneScroll*TONE_COLS+(int)((y-TONE_TOP)/TONE_ROW)*TONE_COLS+(int)((x-8)/cell);
             int total=(toneMenu==1?CTCSS.length:DCS.length)+1;
             if(index<total){
                 int value=index==0?0:toneMenu==1?2000+(int)Math.round(CTCSS[index-1]*10):1000+DCS[index-1];
@@ -194,8 +195,7 @@ final class RadioPanel extends Screen {
     }
     @Override public boolean mouseScrolled(double x,double y,double horizontal,double vertical){
         if(toneMenu>0&&vertical!=0){
-            int cols=5,rows=Math.max(3,(h-70)/11),total=(toneMenu==1?CTCSS.length:DCS.length)+1;
-            toneScroll=Math.clamp(toneScroll+(vertical<0?1:-1),0,Math.max(0,(total+cols-1)/cols-rows));return true;
+            toneScroll=Math.clamp(toneScroll+(vertical<0?1:-1),0,toneScrollMax());return true;
         }
         if(vertical!=0&&ft8()){viewOffset=Math.clamp(viewOffset+(vertical<0?1:-1),0,Math.max(0,ftRows(false).size()-ftLines()));return true;}
         if(vertical!=0&&tab==6&&operation==2){viewOffset=Math.clamp(viewOffset+(vertical<0?1:-1),0,Math.max(0,list("rotPass").size()-Math.max(1,(h-198)/13)));return true;}
@@ -302,7 +302,6 @@ final class RadioPanel extends Screen {
             text(g,"信道 #"+num("memory")+"  "+(frequency("memoryHz")==0?"未存储":frequency("memoryHz")+" Hz"),8,cy,0xff9adbbd);
             text(g,"频差 "+num("offset")+" Hz  TX "+frequency("tx")+" Hz  中继 "+(bool("relay")?"开":"关"),8,110,0xffd6e4f3);
             int n=num("tone");text(g,"亚音："+(n>=2000?"CTCSS "+(n-2000)/10.0+" Hz":n>=1000?"DCS "+(n-1000):n==0?"关":"CTCSS "+n/10.0+" Hz"),8,126,0xffd6e4f3);
-            if(toneMenu>0)toneMenuDraw(g);
         }else if(tab==3){
             if(ft8()){ftDisplay(g);super.extractRenderState(g,mx,my,f);return;}
             if(str("mode").equals("APRS")){
@@ -343,31 +342,45 @@ final class RadioPanel extends Screen {
             int y=cy;for(String s:list("log").reversed().stream().skip(viewOffset).limit(Math.max(0,(h-95)/14)).toList()){text(g,s,8,y,0xffd6e4f3);y+=14;}
         }
         super.extractRenderState(g,mx,my,f);
+        if(toneMenu>0&&tab==2)toneMenuDraw(g);
     }
-    private static final int TONE_COLS=5;
+    private int toneRows(){return Math.max(3,(h-TONE_TOP-8)/TONE_ROW);}
+    private int toneScrollMax(){int total=(toneMenu==1?CTCSS.length:DCS.length)+1;return Math.max(0,(total+TONE_COLS-1)/TONE_COLS-toneRows());}
     private int toneIndex(){
         int n=num("tone");if(n==0)return 0;
         if(n>=2000){double hz=n/10.0;for(int i=0;i<CTCSS.length;i++)if(Math.abs(CTCSS[i]-hz)<0.05)return i+1;return 0;}
         if(n>=1000){for(int i=0;i<DCS.length;i++)if(DCS[i]==n-1000)return i+1;}
         return 0;
     }
+    /** Full-panel picker drawn after the widgets so no button can sit on top of it. */
     private void toneMenuDraw(GuiGraphicsExtractor g){
-        int rows=Math.max(3,(h-70)/11),cell=(w-16)/TONE_COLS;
-        fill(g,4,62,w-4,h-4,0xff0d1721);
-        text(g,toneMenu==1?"CTCSS 亚音（Hz）　点选即生效，滚轮翻页":"DCS 数字码　点选即生效，滚轮翻页",8,52,0xff8fd3e6);
+        int rows=toneRows(),cell=(w-16)/TONE_COLS;
+        fill(g,2,TONE_HEAD-2,w-2,h-2,0xff0b141d);
+        fill(g,2,TONE_HEAD-2,w-2,TONE_HEAD,0xff2f6d7d);
+        text(g,toneMenu==1?"CTCSS 亚音（Hz）":"DCS 数字码",8,TONE_HEAD+3,0xff9fe6f4);
+        text(g,"滚轮翻页  点选生效  点空白关闭",Math.max(112,w-206),TONE_HEAD+3,0xff6f93a5);
         int total=(toneMenu==1?CTCSS.length:DCS.length)+1,start=toneScroll*TONE_COLS,current=toneIndex();
         for(int i=start;i<total&&i<start+rows*TONE_COLS;i++){
-            int k=i-start,x=8+(k%TONE_COLS)*cell,y=64+(k/TONE_COLS)*11;
+            int k=i-start,x=8+(k%TONE_COLS)*cell,y=TONE_TOP+(k/TONE_COLS)*TONE_ROW;
             String label=i==0?"关":toneMenu==1?String.format(Locale.ROOT,"%.1f",CTCSS[i-1]):String.format(Locale.ROOT,"%03d",DCS[i-1]);
-            if(i==current)fill(g,x-1,y-1,x+cell-2,y+9,0xff2a6f7f);
+            if(i==current)fill(g,x-3,y-2,x+cell-5,y+TONE_ROW-4,0xff2a6f7f);
             text(g,label,x,y,i==current?0xffeafcff:0xffa9cddd);
         }
+        int max=toneScrollMax();if(max>0)text(g,(toneScroll+1)+" / "+(max+1),8,h-16,0xff6f93a5);
     }
     private List<Spectrum.Signal> peaks(){
         var out=new ArrayList<Spectrum.Signal>();if(!data.has("signals"))return out;
         for(var item:data.getAsJsonArray("signals")){var p=item.getAsJsonObject();
             try{out.add(new Spectrum.Signal(p.get("hz").getAsLong(),Mode.valueOf(p.get("mode").getAsString()),p.get("bandwidth").getAsInt(),p.get("dbm").getAsDouble()));}catch(RuntimeException ignored){}
         }return out;
+    }
+    /** Server peaks plus the operator's own carrier, so a keyed radio always draws its spike. */
+    private List<Spectrum.Signal> peakList(){
+        var out=peaks();if(!bool("keyed"))return out;
+        long tx=frequency("tx");if(tx<=0)return out;
+        for(var s:out)if(Math.abs(s.hz()-tx)<=60)return out;
+        Mode m;try{m=Mode.valueOf(str("mode"));}catch(IllegalArgumentException e){m=Mode.FM;}
+        out.add(new Spectrum.Signal(tx,m,m.bandwidth(),-36));return out;
     }
     private boolean ft8(){return tab==3&&str("mode").equals("FT8");}
     private EditBox ftField(String title,int x,int y,int ww,int cap,String value,java.util.function.Consumer<String> change){
@@ -447,16 +460,17 @@ final class RadioPanel extends Screen {
         int left=x+30, right=x+sw-2, width=right-left, axis=y+sh-12,div=y+(sh-13)*58/100;
         long now=System.nanoTime(),center=frequency("activeHz");
         var frame=HamClient.AUDIO.spectrum;
-        boolean live=frame!=null&&frame.center()==center&&now-frame.stamp()<600_000_000L&&!bool("keyed");
+        boolean keyed=bool("keyed");
+        boolean live=frame!=null&&frame.center()==center&&now-frame.stamp()<600_000_000L&&!keyed;
         long row=wideSpectrum?frequency("meterClock")/2:live?frame.stamp():now/120_000_000L;
         double span=wideSpectrum?50000:16000;
         if(center!=spectrumCenter){for(double[] a:waterfall)Arrays.fill(a,0);spectrumCenter=center;previousRow=-1;}
         Mode current;try{current=Mode.valueOf(str("mode"));}catch(IllegalArgumentException e){current=Mode.FM;}
+        var sig=peakList();
         if(row!=previousRow){
             previousRow=row;
             for(int i=waterfall.length-1;i>0;i--)System.arraycopy(waterfall[i-1],0,waterfall[i],0,100);
             if(!wideSpectrum){
-                var sig=peaks();
                 if(!live&&!sig.isEmpty()){
                     double floor=data.has("noise")?real("noise"):-130;
                     for(int i=0;i<100;i++){double at=center+(i/99.0-.5)*16000;waterfall[0][i]=Math.clamp((Spectrum.bin(at,floor,sig)+145)/105,0,1);}
@@ -467,10 +481,9 @@ final class RadioPanel extends Screen {
                     waterfall[0][i]=Math.clamp((max+100)/100,0,1);
                 }
             }else{
-            var peaks=peaks();
             for(int i=0;i<100;i++){
                 double at=center+(i/99.0-.5)*50000, floor=(data.has("noise")?real("noise"):-130)+2.1*Math.sin(row*.633+i*1.837)+1.7*Math.cos(i*.085)+1.1*Math.cos(row*.37-i*2.811);
-                waterfall[0][i]=Math.clamp((Spectrum.bin(at,floor,peaks)+145)/105,0,1);
+                waterfall[0][i]=Math.clamp((Spectrum.bin(at,floor,sig)+145)/105,0,1);
             }
             }
         }
@@ -488,12 +501,14 @@ final class RadioPanel extends Screen {
             }
         }
         fill(g,mid,y,mid+1,div,0xffdaa653);
-        for(var sig:peaks()){double rel=(sig.hz()-center)/(double)span;if(Math.abs(rel)>.5)continue;
-            int px=Math.max(left,Math.min(right-1,left+(int)((rel+.5)*width)));fill(g,px,div-7,px+1,div,0xffffb877);
+        for(var s:sig){
+            double rel=(s.hz()-center)/(double)span;
+            if(Math.abs(rel)>.5){int ex=rel<0?left:right-2;fill(g,ex,div-8,ex+2,div,0xff8f7a52);continue;}
+            int px=Math.max(left,Math.min(right-1,left+(int)((rel+.5)*width)));fill(g,px,div-8,px+1,div,0xffffb877);
         }
         if(width>=113){text(g,wideSpectrum?"−25 kHz":"−8 kHz",left,axis+1,0xff91aabf);text(g,wideSpectrum?"+25 kHz":"+8 kHz",right-43,axis+1,0xff91aabf);}
         if(wideSpectrum)text(g,"估算 dBm",mid-22,axis+1,0xff91aabf);
         else if(live)text(g,width>=145?"dBFS  RBW "+Math.round(frame.rbw())+" Hz":"dBFS",width>=145?mid-41:mid-15,axis+1,0xff91aabf);
-        else text(g,peaks().isEmpty()?"基带待机":"载波峰值",mid-19,axis+1,0xff91aabf);
+        else text(g,keyed?"TX 载波":sig.isEmpty()?"基带待机":"载波峰值",mid-19,axis+1,0xff91aabf);
     }
 }

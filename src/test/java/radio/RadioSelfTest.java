@@ -201,7 +201,9 @@ public final class RadioSelfTest {
         ab.select(false);require(ab.currentHz()==dual.home()&&ab.watches().size()==2,"A/B switches back and keeps both watched");
         ab.enterB();require(ab.hz==437800000&&!ab.hasB(),"channel B borrows the single-channel controls");ab.leaveB();
         require(ab.hz==dual.home()&&ab.second==437800000&&ab.hasB()&&ab.currentHz()==dual.home(),"leaving channel B restores both");
-        ab.select(true);require(Tuning.read(ab.tag(),dual).currentHz()==437800000,"selected channel persists");
+        ab.select(true);ab.enterB();ab.direct(dual,439500000);ab.leaveB();
+        require(ab.second==439500000&&ab.currentHz()==439500000&&ab.hz==dual.home()&&ab.hasB(),"edits made on channel B are kept, A untouched");
+        ab.setB(437800000,RadioCatalog.Mode.FM);ab.select(true);require(Tuning.read(ab.tag(),dual).currentHz()==437800000,"selected channel persists");
         ab.swap();require(ab.hz==437800000&&ab.second==dual.home(),"swap keeps both channels");
         for(var sat:SatelliteService.CATALOG)if(sat.id()==7530||sat.id()==24278){
             require(sat.invert()&&sat.supportsTx(RadioCatalog.Mode.LSB)&&sat.supportsRx(RadioCatalog.Mode.LSB,RadioCatalog.Mode.USB)&&!sat.supportsTx(RadioCatalog.Mode.FM),"linear mode "+sat.name());
