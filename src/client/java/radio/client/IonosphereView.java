@@ -9,6 +9,8 @@ import java.util.*;
 /** Sun–Earth cross-section in screen coordinates. Each sample is held for one game tick. */
 final class IonosphereView {
     private static final int POINTS=800;
+    /** 晨昏线两侧的羽化半宽，按太阳方向余弦计（0.26 约等于 15°）。 */
+    private static final double TERMINATOR=.26;
     private static final int[] LAYER_COLORS={0x347adc,0x419fff,0x53b5ef,0x87c6ff};
     private static final SpaceWeather.Region[] REGIONS=SpaceWeather.Region.values();
     private final int[] xs=new int[POINTS],ys=new int[POINTS],colors=new int[POINTS];
@@ -27,17 +29,33 @@ final class IonosphereView {
         // Reuse an angular column across the four layers.
         for(int k=0;k<POINTS/4;k++){
             double angle=k*.6180339887498949%1*Math.TAU;
-            var col=field.at(field.slice(angle));
+            double night=Math.cos(angle);
+            if(night<-TERMINATOR){
+                for(int band=0;band<4;band++)colors[k*4+band]=0;
+                continue;
+            }
+            // 夜侧权重：越过晨昏线时从 1 平滑降到 0，交接处同时混入日照半球的那一列。
+            double weight=Math.clamp((night+TERMINATOR)/(TERMINATOR*2),0,1);
+            double fade=Math.clamp(weight/.5,0,1);fade*=fade*(3-2*fade);
+            double north=-Math.sin(angle),lat=Math.toDegrees(Math.asin(Math.clamp(north,-1,1)));
+            var dark=field.at(new Ionosphere.Geo(lat,Ionosphere.wrap(field.subsolarLongitude()+180)));
+            var lit=weight<.999?field.at(new Ionosphere.Geo(lat,field.subsolarLongitude())):null;
             for(int band=0;band<4;band++){
-                int i=k*4+band;var region=REGIONS[band];var peak=col.peak(region);
-                double jitter=noise(i,gameTick)-.5,altitude=peak.height()+jitter*peak.width();
-                double density=col.bandElectrons(region,altitude);
+                int i=k*4+band;var region=REGIONS[band];
+                var dn=dark.peak(region);var dl=lit==null?dn:lit.peak(region);
+                double peakHeight=dn.height()*weight+dl.height()*(1-weight);
+                double peakWidth=dn.width()*weight+dl.width()*(1-weight);
+                double jitter=noise(i,gameTick)-.5,altitude=peakHeight+jitter*peakWidth;
+                double density=dark.bandElectrons(region,altitude)*weight
+                        +(lit==null?0:lit.bandElectrons(region,altitude)*(1-weight));
                 double relative=Math.log1p(density/(band==0?4e8:5e9))/4;
                 double r=Ionosphere.diagramRadius(radius,altitude);
                 xs[i]=(int)Math.round(w*3/4.0+Math.cos(angle+jitter*.014)*r);
                 ys[i]=(int)Math.round(h/2.0+Math.sin(angle+jitter*.014)*r);
-                int alpha=(int)Math.clamp(25+185*relative+jitter*55,0,240);
-                colors[i]=relative<.015||noise(i,gameTick-13)>Math.min(.95,.30+relative*.60)?0:(alpha<<24)|LAYER_COLORS[band];
+                // 密度趋零的边缘同样按比例淡出，不再一刀切掉。
+                double edge=Math.clamp(relative/.015,0,1);edge*=edge*(3-2*edge);
+                int alpha=(int)Math.clamp((25+185*relative+jitter*55)*fade*edge,0,240);
+                colors[i]=alpha<4||noise(i,gameTick-13)>Math.min(.95,.30+relative*.60)?0:(alpha<<24)|LAYER_COLORS[band];
             }
         }
     }
