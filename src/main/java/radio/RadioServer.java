@@ -320,6 +320,7 @@ final class RadioServer {
         ServerLifecycleEvents.SERVER_STARTED.register(s->SatelliteService.start());
         ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->{SatelliteService.disconnect(handler.getPlayer().getUUID());WaveView.disconnect(handler.getPlayer().getUUID());WireRoute.cancel(handler.getPlayer());TailAudio.disconnect(handler.getPlayer().getUUID());sessions.remove(handler.getPlayer().getUUID());AntennaPlacement.DRAFTS.remove(handler.getPlayer().getUUID());});
         ServerLifecycleEvents.SERVER_STOPPED.register(s->{SatelliteService.stop();WaveView.clear();WireRoute.clear();TailAudio.clear();AprsChannel.clear();sessions.clear();NOISE_AREAS.clear();COUPLING.clear();Device.LOADED.clear();AntennaPlacement.DRAFTS.clear();});
+        WebBridge.init();
         ServerTickEvents.END_SERVER_TICK.register(RadioServer::tick);
     }
     static void weatherStrike(ServerLevel l,Vec3 strike){
@@ -643,6 +644,7 @@ final class RadioServer {
             }
             if(!s.background&&time%5==0)send(p,s,"update");
         }
+        WebBridge.tick(server);
     }
     static final byte[] CW=new byte[Packets.FRAME];
     static {for(int i=0;i<CW.length;i++)CW[i]=Packets.encode((int)(7200*Math.sin(2*Math.PI*700*i/16000.0)));}
@@ -719,6 +721,7 @@ final class RadioServer {
                     if(radio.audio.ComplexMixer.allowed(offset))ServerPlayNetworking.send(rx.player,new Packets.ChannelFrame(data,watch.mode().ordinal(),source,slot,
                         ChannelRules.gain(b.signal),(float)offset,false));
                 }else ServerPlayNetworking.send(rx.player,new Packets.Audio(data,watch.mode().ordinal(),(float)Math.clamp((b.snr-2)/25,0,1)));
+                WebBridge.playerAudio(rx.player,data,watch.mode(),ChannelRules.gain(b.signal),(float)Math.clamp((b.snr-2)/25,0,1),watch.hz(),b.snr);
             }
             if(via==null){
                 Vec3 delta=dst.pos.subtract(src.pos);
@@ -737,8 +740,42 @@ final class RadioServer {
             }
             delivered++;
         }
+        webBlockAudio(tx,data,src,watts,all,relays);
         WaveView.finishEmission(tx,src,delivered>0);
         return delivered;
+    }
+    /** Website listeners on placed radio blocks. Read-only: uses available() (no FE drain) and never creates a game session. */
+    static void webBlockAudio(Endpoint tx,byte[] data,Site src,double watts,List<Endpoint> all,List<Relay> relays){
+        if(data==null||!WebBridge.hasListeners())return;
+        var want=WebBridge.listening();
+        for(Device d:Device.loaded(tx.level())){
+            if(!want.contains("d:"+d.serial)||!d.radio()||d.burnt||!d.enabled)continue;
+            Tuning t=d.tuning;if(t==null)continue;
+            Model model=RadioCatalog.BY_ID.get(d.kind);if(model==null)continue;
+            Session vs=new Session(Origin.BLOCK,null,d.getBlockPos(),tx.level(),d.serial);
+            Endpoint rx=new Endpoint(tx.player,d,ItemStack.EMPTY,model,t,vs);
+            if(!rx.hasPower(1)||onAir(rx))continue;
+            Budget best=null;Tuning.Watch watch=null;
+            for(var channel:t.watches()){
+                Site site=rx.site(channel.hz());if(site==null)continue;
+                var parts=noiseParts(rx.level(),channel.hz(),channel.mode(),SpaceWeather.at(rx.level()),rx.player.position());
+                Budget candidate=null;
+                if(modeMatch(tx.t,channel)&&(ChannelRules.pass(tx.t.txHz()-channel.hz(),channel.mode().bandwidth())||freqMatch(tx.t.txHz(),channel.hz(),channel.mode())))
+                    candidate=link(tx.level(),tx.t.txHz(),channel.mode(),src,site,watts,interference(all,tx,rx,site,channel),parts);
+                if(candidate==null||candidate.snr<channel.mode().requiredSnr())for(Relay relay:relays){Endpoint r=relay.e;
+                    if(!modeMatch(r.t,channel)||!freqMatch(r.t.txHz(),channel.hz(),channel.mode()))continue;
+                    var alt=link(tx.level(),r.t.txHz(),channel.mode(),relay.site,site,r.watts(),interference(all,tx,rx,site,channel),parts);
+                    if(candidate==null||alt.snr>candidate.snr)candidate=alt;
+                }
+                double sat=SatelliteService.satelliteSignal(tx,rx,channel.hz(),channel.mode());
+                if(sat>-200){double snr=sat-parts.total();if(candidate==null||snr>candidate.snr)candidate=new Budget(sat,snr,0,0,0,"satellite",null);}
+                if(candidate==null)continue;
+                if(best==null||candidate.snr>best.snr){best=candidate;watch=channel;}
+            }
+            if(best==null||watch==null||watch.mode().carrierOnly())continue;
+            if(!ChannelRules.receives(!best.kind.equals("none"),true,watch.squelch(),best.snr,best.signal,watch.mode().requiredSnr()))continue;
+            WebBridge.blockAudio("d:"+d.serial,data,watch.mode(),ChannelRules.gain(best.signal),(float)Math.clamp((best.snr-2)/25,0,1),watch.hz(),best.snr);
+        }
     }
     static long nextAudioSlot(Session s){
         long now=Math.floorDiv(System.nanoTime(),20_000_000L);

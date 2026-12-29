@@ -1,4 +1,4 @@
-# HamRadio 3.3.1
+# HamRadio 3.3.2
 
 Minecraft 内的多人业余无线电模拟。
 
@@ -17,6 +17,11 @@ Minecraft Java Edition：26.2
 游戏运行 Java：25；源码构建 JDK：25。
 
 ## 本版本更新
+
+### 3.3.2
+
+* **网站桥接 WebBridge**：新增 `radio.WebBridge`，服务端每 0.2 秒把在线玩家（名字、坐标、维度、朝向、血量）和电台设备（方块电台、玩家背包里的手持台）推到本机 `http://127.0.0.1:25572/api/push`，每 0.5 秒拉取网页当前选中的监听设备；`config/hamradio/web.properties` 里 `enabled`、`endpoint` 可改，默认开启，关掉后不推送也不监听。
+* **网页收听只复制不耗电**：`route()` 给接收机发音频时把同一帧交给桥接；方块电台只做 `available()` 只读判断、不建游戏会话，手持台复制玩家当前守频收到的帧，网页监听不扣 FE、不改游戏内状态。
 
 ### 3.3.1
 
