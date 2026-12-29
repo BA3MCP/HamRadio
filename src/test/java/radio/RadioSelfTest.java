@@ -3,6 +3,20 @@ package radio;
 public final class RadioSelfTest {
     private static void require(boolean value,String tag){if(!value)throw new AssertionError(tag);}
     public static void main(String[] args) throws Exception {
+        short[] tone=new short[800];for(int i=0;i<tone.length;i++)tone[i]=(short)Math.round(12000*Math.sin(2*Math.PI*300*i/8000.0));
+        short[] cvsdback=radio.audio.Cvsd.decode(radio.audio.Cvsd.encode(tone));
+        double err=0,sig=0;for(int i=200;i<tone.length;i++){err+=Math.pow(cvsdback[i]-tone[i],2);sig+=Math.pow(tone[i],2);}
+        require(Math.sqrt(err/sig)<0.3,"CVSD round trip keeps the waveform, got "+Math.sqrt(err/sig));
+        require(radio.audio.Cvsd.bitrate()==8000,"CVSD runs at 8 kbit/s one bit per sample");
+        var g3=new radio.aprs.Ax25.Frame(new radio.aprs.Ax25.Address("APRS",0,false),new radio.aprs.Ax25.Address("BA3MCP",9,false),java.util.List.of(new radio.aprs.Ax25.Address("WIDE1",1,false)),"9600 G3RUH".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        var g3back=radio.aprs.G3ruh.loopback(g3,20,7);
+        require(g3back!=null&&g3back.source().toString().equals("BA3MCP-9"),"G3RUH 9600 recovers the source call");
+        require(java.util.Arrays.equals(g3back.info(),g3.info()),"G3RUH 9600 payload intact");
+        require(g3back.path().get(0).call().equals("WIDE1")&&!g3back.path().get(0).flag(),"digipeater path untouched before relay");
+        require(radio.aprs.G3ruh.loopback(g3,-8,7)==null,"G3RUH discards garbage below the FCS threshold");
+        var scr=new boolean[]{true,false,true,true,false,false,true,false,true,true,true,false,false,true,false,true,true};
+        require(java.util.Arrays.equals(radio.aprs.G3ruh.descramble(radio.aprs.G3ruh.scramble(scr)),scr),"x^17+x^12+1 self-synchronising scrambler inverts");
+
         require(RadioPhysics.wireMeters(3,4,0)==5,"exact distance");
         require(RadioPhysics.wireMeters(5,1,0)==6,"ceil height");
         require(RadioPhysics.wireMeters(0,0,700)==700,"long wire");
