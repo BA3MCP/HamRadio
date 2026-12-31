@@ -1,4 +1,4 @@
-# HamRadio 3.3.4
+# HamRadio 3.3.5
 
 Minecraft 内的多人业余无线电模拟。
 
@@ -18,13 +18,22 @@ Minecraft Java Edition：26.2
 
 ## 本版本更新
 
+### 3.3.5
 
+* **空间天气定时刷新修好**：`live-weather.properties` 的 `intervalSeconds` 原来读进来后没有真正控制拉取间隔（线程按固定短周期反复请求），且填非数字或 `<=0` 会导致 NumberFormatException／线程异常。现在按配置间隔节流（最小 60 秒，默认 3600 秒），非法值回退默认；启动时若本地缓存仍在有效期内，先按缓存时间起算，不立刻重复请求；取数成功写入缓存改为先写 `.tmp` 再原子替换，避免半文件损坏。NOAA 拉取失败或时钟回拨（`now < fetchedAt - 300`）时缓存不被误判为「长期新鲜」。User-Agent 更新为 `HamRadio/3.3.5`。
+* **WebBridge 不再卡服务端 tick**：
+  * 玩家／设备快照改在主线程只做轻量取值（不可变 record），Gson 序列化与 HTTP 请求放到后台线程池执行，避免每 0.2 秒在主线程拼大 JSON。
+  * 线程池拆成两路：状态推送／监听拉取固定 2 线程，音频上传固定 4 线程，音频端点阻塞不再拖死状态同步。
+  * 修掉音频丢帧：旧代码在检查该设备是否正在上传**之前**就 `reset()` 清空缓冲区，上一帧还没传完时新攒的音频会被直接丢掉。现在先占位再取缓冲；单设备缓冲上限 64 KiB，网页端失联或端点黑洞时不无限吃内存；玩家监听集合返回不可变副本。
+* **`web.properties` 开箱与鉴权**：首次启动若 `config/hamradio/web.properties`（及旧名 `expham-web-bridge.properties`）都不存在，自动生成带默认值的配置文件（原子写入）。新增可选 `token` 项：配置后推送、拉取、音频上传请求都会带 `X-HamRadio-Token` 请求头，配合 EXPHAMserver 1.2.1+ 的 `push_token` 使用；`endpoint` 末尾多写的 `/`（根路径除外）会自动去掉。
+* **自检与仓库整理**：离线自检新增 2 条断言（`intervalSeconds` 容错、`live()` 拒绝时钟回拨后的伪造新鲜时间）。删除误提交的旧版快照 `src/main/resources.zip`（v3.2.1 残留，约 4.6 MB，已加入 `.gitignore`），修正 README 行内代码里大量多余反斜杠，新增 GitHub Actions 构建与自检工作流。
+* **兼容性说明**：`fabric.mod.json` 中 Minecraft 版本约束保持 `~26.2`（即 26.2 系列），未在未经实测的更高版本上放宽声明。
 
 ### 3.3.4
 
 * **现实空间天气接入**：服务端启动时取 NOAA SWPC 的 `wwv.txt` 公报，解析太阳通量、A 指数与行星 K 指数（支持小数），连接与请求超时各 4 秒，取数失败只记录状态、不阻塞 tick；成功写入 `config/hamradio/space-weather.json`，重启先用缓存、6 小时内不重复拉取；`config/hamradio/live-weather.properties` 的 `enabled`、`url`、`intervalSeconds` 可改，取不到就整套回退离线模型。
 * **指数压进已有传播**：F2 层临界频率乘 `sqrt(SFI/150)`（限幅 0.62–1.55），D 层吸收乘 `1 + max(0, Kp−3)×0.14`，天波 MUF 上限由 36 提到 40 MHz。太阳活动低时 20 m 以上更难通，地磁暴时低频先垮。
-* **HF 预测**：新增 `radio.propagation.HfForecast`，按 3000 km 控制点算 MUF 与 LUF，给出 foF2、吸收，以及 16 个波段的状态（稳定／可用／边缘／关闭／吸收过高，6 m 以上标视距或偶发 E）和相对 MUF 的余量；个人面板新增第四页「HF 预测」，走同一套 `sat\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\*` 心跳，10 秒刷新。
+* **HF 预测**：新增 `radio.propagation.HfForecast`，按 3000 km 控制点算 MUF 与 LUF，给出 foF2、吸收，以及 16 个波段的状态（稳定／可用／边缘／关闭／吸收过高，6 m 以上标视距或偶发 E）和相对 MUF 的余量；个人面板新增第四页「HF 预测」，走同一套 `sat_*` 心跳，10 秒刷新。
 * **八木方向图改为真实阵因子**：便携 3 元 `±0.19λ`、固定 5 元 `−0.20…0.60λ`，端射相位 `2πd(cosθ−1)`，再乘半波单元在 boom 平面的方向图；峰值归一化后正前方仍是 10 dBi（便携 6 dBi），链路预算不变。实测前后比固定约 23.5 dB、便携约 15.2 dB，偏轴 37° 掉约 3.2 dB。
 * **天线分析仪**：新物品，`铜锭 玻璃 铜锭／玻璃 红石 玻璃／铁锭 石英 铁锭` 合成；右键已装天线的设备，或另一只手拿手台右键空气，以天线几何频率为中心 ±10% 扫 81 点，用串联谐振 RLC 等效算驻波（`x = Q(f/f0 − f0/f)`），显示谐振点、最小驻波、2:1 带宽、Q 与八木前后比并画曲线；Q 按天线类型给，胶棒 2.5、偶极 10、八木 12、抛物面 30。
 * 自检新增 12 条：固定八木正前方仍 10.000 dBi、前后比、偏轴衰减、谐振点驻波为 1、偏 3% 后超过 2、扫频 81 点并找到谐振、MUF／LUF 物理区间、波段表覆盖全部波段、NOAA 公报解析、不可解析文本被拒。
@@ -36,12 +45,12 @@ Minecraft Java Edition：26.2
 **特别鸣谢：BI4AYW**
 
 * **并入天线塔子系统**：把 3.2.0 天线塔分支的 29 个主源集类与 5 个客户端类（塔体、塔顶旋转器、只读卫星跟踪、`radio.TowerB2Bridge`）合并进主线，按 split 源集补 `fabric.mod.json` 的两个客户端入口；同步并入 128 个资源（7 个塔／旋转器方块模型与方块状态、19 个物品模型、6 种八木天线、36 张贴图、9 张配方、6 张掉落表、`climbable` 与 `mineable/pickaxe` 两个标签）。
-* **三种塔型**：SMALL 4 节无斜撑、MEDIUM 8 节 2 道斜撑、LARGE 12 节 4 道斜撑；基座下须实心地面，钢梯长度等于节数 +3 且朝塔外，顶上方必须是平台、平台上方不得再有塔件；旋转器只往下找 16 格，结构每 20 tick 复查，不合格立即停下并报 `NO\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_PLATFORM`／`NO\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_TOWER` 等错误码。
+* **三种塔型**：SMALL 4 节无斜撑、MEDIUM 8 节 2 道斜撑、LARGE 12 节 4 道斜撑；基座下须实心地面，钢梯长度等于节数 +3 且朝塔外，顶上方必须是平台、平台上方不得再有塔件；旋转器只往下找 16 格，结构每 20 tick 复查，不合格立即停下并报 `NO_PLATFORM`／`NO_TOWER` 等错误码。
 * **六种塔顶八木**：20／15／10 m 需 MEDIUM 以上，20／15／10 m 三波段需 LARGE，2 m 与 70 cm 任意塔型，塔顶渲染缩放 1.45–2.00；手持天线右键安装，空手潜行右键卸下。
-* **旋转器**：转向 2°/tick（40°/s），运行时 2 FE/tick 并按线长计损耗；同轴只保留一条，供电线最多 8 条；界面 9 个操作（±5°、回北、停、目标角、卸天线、公开／私有、卫星、关闭），另给 `/hamradio\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_rotator` 与 `/hamradio\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_tower check` 命令。
+* **旋转器**：转向 2°/tick（40°/s），运行时 2 FE/tick 并按线长计损耗；同轴只保留一条，供电线最多 8 条；界面 9 个操作（±5°、回北、停、目标角、卸天线、公开／私有、卫星、关闭），另给 `/hamradio_rotator` 与 `/hamradio_tower check` 命令。
 * **电台侧接口**：`WireRoute` 认旋转器为牵线端点、原逻辑整体保留为 `clickLegacy`；`RadioServer` 的选路、`vector`、`matched`、`inputGamma`、`tune`、`site` 加旋转器分支，天调匹配记在旋转器天线名下；`Device` 的 40 tick 链路清理保护指向旋转器的供电、射频与扩展射频链路。
-* **只读卫星跟踪**：TLE 放 `config/hamradio/tle`，单文件 ≤64 KB、最多 64 个文件、最多 64 条记录，状态分 `CURRENT`／`EXPIRED`（历元超 7 天）／`FUTURE\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_EPOCH`；地面站写 `config/hamradio-tower-tracking.json`，过境用 SGP4 单线程算、缓存 300 秒、列表每页 5 颗，界面只提示方位仰角，不自动转塔。
-* 修正 `message.hamradio.tower\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_rotator.error.READY` 文案错位，中英改为「旋转器已就绪」／「Rotator is ready」。
+* **只读卫星跟踪**：TLE 放 `config/hamradio/tle`，单文件 ≤64 KB、最多 64 个文件、最多 64 条记录，状态分 `CURRENT`／`EXPIRED`（历元超 7 天）／`FUTURE_EPOCH`；地面站写 `config/hamradio-tower-tracking.json`，过境用 SGP4 单线程算、缓存 300 秒、列表每页 5 颗，界面只提示方位仰角，不自动转塔。
+* 修正 `message.hamradio.tower_rotator.error.READY` 文案错位，中英改为「旋转器已就绪」／「Rotator is ready」。
 
 ### 3.3.2
 
@@ -159,7 +168,7 @@ Minecraft Java Edition：26.2
 
 ### 机型扩展
 
-机型扩展入口为 `hamradio:models\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_v1`（`radio.api.ModelExtension`，API 1）。将兼容扩展的同一 JAR 放入双端 `mods`；硬锁某个主模组版本的扩展须与该版本配套使用。卸载前取回基座内物品、关闭服务器、备份世界再从双端移除模组；移除后自定义设备和接线不能保留。
+机型扩展入口为 `hamradio:models_v1`（`radio.api.ModelExtension`，API 1）。将兼容扩展的同一 JAR 放入双端 `mods`；硬锁某个主模组版本的扩展须与该版本配套使用。卸载前取回基座内物品、关闭服务器、备份世界再从双端移除模组；移除后自定义设备和接线不能保留。
 
 ### 42 款电台：原厂资料、实体资源和操作页对照
 
@@ -167,47 +176,47 @@ Minecraft Java Edition：26.2
 
 |模组 ID（`hamradio:`）|机壳与分屏|模型与贴图|实体面板上的主要控件|驻波位置|厂商资料|
 |-|-|-|-|-|-|
-|`uv\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_5r`|左座／数字键／横栅  1 屏区|`item/uv\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_5r`  `radio30/uv\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_5r.png`|MENU、▲、▼、A/B|仅游戏诊断|[BaoFeng UV‑5R](https://www.baofengradio.com/products/uv‑5r)|
-|`uv\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_k5`|左座／数字键／冲孔格栅  1 屏区|`item/uv\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_k5`  `radio30/uv\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_k5.png`|M、▲、▼、A/B|仅游戏诊断|[泉盛资料入口](http://www.qsfj.com/)|
-|`uv\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_k6`|左座／数字键／冲孔格栅  1 屏区|`item/uv\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_k6`  `radio30/uv\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_k6.png`|M、▲、▼、A/B|仅游戏诊断|[泉盛资料入口](http://www.qsfj.com/)|
-|`ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_60r`|左座／数字键／阶梯格栅  1 屏区|`item/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_60r`  `radio30/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_60r.png`|V/M、▲、▼、BAND|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
-|`ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_65r`|左座／数字键／横栅  1 屏区|`item/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_65r`  `radio30/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_65r.png`|F、▲、▼、V/M|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
-|`ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_70dr`|左座／数字键／阶梯格栅  1 屏区|`item/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_70dr`  `radio30/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_70dr.png`|MODE、BAND、V/M、DIAL|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`uv_5r`|左座／数字键／横栅  1 屏区|`item/uv_5r`  `radio30/uv_5r.png`|MENU、▲、▼、A/B|仅游戏诊断|[BaoFeng UV‑5R](https://www.baofengradio.com/products/uv‑5r)|
+|`uv_k5`|左座／数字键／冲孔格栅  1 屏区|`item/uv_k5`  `radio30/uv_k5.png`|M、▲、▼、A/B|仅游戏诊断|[泉盛资料入口](http://www.qsfj.com/)|
+|`uv_k6`|左座／数字键／冲孔格栅  1 屏区|`item/uv_k6`  `radio30/uv_k6.png`|M、▲、▼、A/B|仅游戏诊断|[泉盛资料入口](http://www.qsfj.com/)|
+|`ft_60r`|左座／数字键／阶梯格栅  1 屏区|`item/ft_60r`  `radio30/ft_60r.png`|V/M、▲、▼、BAND|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft_65r`|左座／数字键／横栅  1 屏区|`item/ft_65r`  `radio30/ft_65r.png`|F、▲、▼、V/M|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft_70dr`|左座／数字键／阶梯格栅  1 屏区|`item/ft_70dr`  `radio30/ft_70dr.png`|MODE、BAND、V/M、DIAL|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
 |`ft5dr`|左座／触屏／横栅  1 屏区|`item/ft5dr`  `radio30/ft5dr.png`|A/B、MODE、BAND、V/M|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
-|`ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_4xr`|左座／数字键／阶梯格栅  1 屏区|`item/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_4xr`  `radio30/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_4xr.png`|F、▲、▼、BAND|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
-|`ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_25r`|左座／数字键／阶梯格栅  1 屏区|`item/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_25r`  `radio30/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_25r.png`|F、▲、▼、V/M|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
-|`id\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_50a`|左座／导航键／横栅  1 屏区|`item/id\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_50a`  `radio30/id\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_50a.png`|MODE、ENT、V/M、BAND|仅游戏诊断|[Icom ID‑50A](https://www.icomjapan.com/lineup/products/ID‑50A/)|
-|`id\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_52a\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_plus`|左座／导航键／横栅  1 屏区|`item/id\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_52a\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_plus`  `radio30/id\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_52a\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_plus.png`|MODE、ENT、QUICK、BAND|仅游戏诊断|[Icom ID‑52APLUS](https://www.icomjapan.com/lineup/products/ID‑52APLUS/)|
-|`ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_t10`|左座／精简键／横栅  1 屏区|`item/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_t10`  `radio30/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_t10.png`|MODE、▲、▼、V/M|仅游戏诊断|[Icom IC‑T10](https://www.icomjapan.com/lineup/products/IC‑T10/)|
-|`ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_v86`|左座／精简键／竖栅  1 屏区|`item/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_v86`  `radio30/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_v86.png`|V/M、▲、▼、SQL|仅游戏诊断|[Icom IC‑V86](https://www.icomjapan.com/lineup/products/IC‑V86/)|
-|`ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_u86`|左座／精简键／竖栅  1 屏区|`item/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_u86`  `radio30/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_u86.png`|V/M、▲、▼、SQL|仅游戏诊断|[Icom 设备支持](https://www.icomjapan.com/support/)|
-|`th\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_d72a`|右座／数字键／冲孔格栅  1 屏区|`item/th\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_d72a`  `radio30/th\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_d72a.png`|MENU、ENT、A/B、BAND|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
-|`th\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_d74a`|右座／数字键／阶梯格栅  1 屏区|`item/th\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_d74a`  `radio30/th\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_d74a.png`|MENU、ENT、A/B、MODE|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
-|`th\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_d75a`|右座／数字键／阶梯格栅  1 屏区|`item/th\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_d75a`  `radio30/th\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_d75a.png`|MENU、ENT、A/B、MODE|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
-|`ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_2730a`|分体  1 屏区|`block/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_2730a`  `radio30/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_2730a.png`|DIAL、MAIN、V/M、BAND、SQL、DIAL|仅游戏诊断|[Icom IC‑2730A](https://www.icomjapan.com/lineup/products/IC‑2730A/)|
-|`ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_705`|便携  1 屏区|`block/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_705`  `radio30/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_705.png`|AF/SQL、TUNING、MENU、MODE、BAND|屏内条形驻波|[Icom IC‑705](https://www.icomjapan.com/lineup/products/IC‑705/)|
-|`ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7100`|分体  1 屏区|`block/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7100`  `radio30/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7100.png`|TUNING、MENU、MODE、BAND、AF/SQL|屏内条形驻波|[Icom IC‑7100USA](https://www.icomjapan.com/lineup/products/IC‑7100USA/)|
-|`ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_718`|正面扬声器  1 屏区|`block/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_718`  `radio30/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_718.png`|AF、RF、TUNING、MODE、BAND、V/M|屏内条形驻波|[Icom IC‑718](https://www.icomjapan.com/lineup/products/IC‑718/)|
-|`ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7300`|台式散热  1 屏区|`block/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7300`  `radio30/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7300.png`|POWER、AF/RF、TUNE、TUNING、MENU、MODE、BAND|屏内条形驻波|[Icom IC‑7300EUR](https://www.icomjapan.com/lineup/products/IC‑7300EUR/)|
-|`ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7300mk2`|台式散热  1 屏区|`block/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7300mk2`  `radio30/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7300mk2.png`|POWER、AF/RF、TUNE、TUNING、MENU、MODE、BAND|屏内条形驻波|[Icom IC‑7300MK2](https://www.icomjapan.com/lineup/products/IC‑7300MK2/)|
-|`ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7610`|台式散热  1 屏区|`block/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7610`  `radio30/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7610.png`|POWER、AF/RF、TUNE、TUNING、MAIN、MENU、BAND、MODE|屏内条形驻波|[Icom IC‑7610](https://www.icomjapan.com/lineup/products/IC‑7610/)|
-|`ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7760`|分体  2 屏区|`block/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7760`  `radio30/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_7760.png`|POWER、MENU、MODE、BAND、TUNING、TUNE、AF/RF|屏内条形驻波|[Icom IC‑7760](https://www.icomjapan.com/lineup/products/IC‑7760/)|
-|`ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_905`|分体  1 屏区|`block/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_905`  `radio30/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_905.png`|AF SQL、TUNING、MENU、BAND、MODE|屏内条形驻波|[Icom IC‑905](https://www.icomjapan.com/lineup/products/IC‑905/)|
-|`ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_9700`|台式散热  1 屏区|`block/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_9700`  `radio30/ic\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_9700.png`|POWER、AF/RF、TUNING、MAIN、MENU、MODE、BAND|屏内条形驻波|[Icom IC‑9700](https://www.icomjapan.com/lineup/products/IC‑9700/)|
-|`ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_2980r`|车台散热  1 屏区|`block/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_2980r`  `radio30/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_2980r.png`|VOL、SQL、DIAL、MHz、REV、D/M|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
-|`ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_710`|台式散热  1 屏区|`block/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_710`  `radio30/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_710.png`|POWER、AF、TUNE、FUNC、TUNING、MODE、BAND|屏内条形驻波|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
-|`ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_891`|分体  1 屏区|`block/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_891`  `radio30/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_891.png`|A/B、TUNING、MULTI、A、B、C|屏内条形驻波|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
-|`ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_991a`|台式散热  1 屏区|`block/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_991a`  `radio30/ft\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_991a.png`|POWER、AF/RF、TUNING、TUNE、MODE、BAND、F/M|屏内条形驻波|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft_4xr`|左座／数字键／阶梯格栅  1 屏区|`item/ft_4xr`  `radio30/ft_4xr.png`|F、▲、▼、BAND|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft_25r`|左座／数字键／阶梯格栅  1 屏区|`item/ft_25r`  `radio30/ft_25r.png`|F、▲、▼、V/M|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`id_50a`|左座／导航键／横栅  1 屏区|`item/id_50a`  `radio30/id_50a.png`|MODE、ENT、V/M、BAND|仅游戏诊断|[Icom ID‑50A](https://www.icomjapan.com/lineup/products/ID‑50A/)|
+|`id_52a_plus`|左座／导航键／横栅  1 屏区|`item/id_52a_plus`  `radio30/id_52a_plus.png`|MODE、ENT、QUICK、BAND|仅游戏诊断|[Icom ID‑52APLUS](https://www.icomjapan.com/lineup/products/ID‑52APLUS/)|
+|`ic_t10`|左座／精简键／横栅  1 屏区|`item/ic_t10`  `radio30/ic_t10.png`|MODE、▲、▼、V/M|仅游戏诊断|[Icom IC‑T10](https://www.icomjapan.com/lineup/products/IC‑T10/)|
+|`ic_v86`|左座／精简键／竖栅  1 屏区|`item/ic_v86`  `radio30/ic_v86.png`|V/M、▲、▼、SQL|仅游戏诊断|[Icom IC‑V86](https://www.icomjapan.com/lineup/products/IC‑V86/)|
+|`ic_u86`|左座／精简键／竖栅  1 屏区|`item/ic_u86`  `radio30/ic_u86.png`|V/M、▲、▼、SQL|仅游戏诊断|[Icom 设备支持](https://www.icomjapan.com/support/)|
+|`th_d72a`|右座／数字键／冲孔格栅  1 屏区|`item/th_d72a`  `radio30/th_d72a.png`|MENU、ENT、A/B、BAND|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`th_d74a`|右座／数字键／阶梯格栅  1 屏区|`item/th_d74a`  `radio30/th_d74a.png`|MENU、ENT、A/B、MODE|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`th_d75a`|右座／数字键／阶梯格栅  1 屏区|`item/th_d75a`  `radio30/th_d75a.png`|MENU、ENT、A/B、MODE|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`ic_2730a`|分体  1 屏区|`block/ic_2730a`  `radio30/ic_2730a.png`|DIAL、MAIN、V/M、BAND、SQL、DIAL|仅游戏诊断|[Icom IC‑2730A](https://www.icomjapan.com/lineup/products/IC‑2730A/)|
+|`ic_705`|便携  1 屏区|`block/ic_705`  `radio30/ic_705.png`|AF/SQL、TUNING、MENU、MODE、BAND|屏内条形驻波|[Icom IC‑705](https://www.icomjapan.com/lineup/products/IC‑705/)|
+|`ic_7100`|分体  1 屏区|`block/ic_7100`  `radio30/ic_7100.png`|TUNING、MENU、MODE、BAND、AF/SQL|屏内条形驻波|[Icom IC‑7100USA](https://www.icomjapan.com/lineup/products/IC‑7100USA/)|
+|`ic_718`|正面扬声器  1 屏区|`block/ic_718`  `radio30/ic_718.png`|AF、RF、TUNING、MODE、BAND、V/M|屏内条形驻波|[Icom IC‑718](https://www.icomjapan.com/lineup/products/IC‑718/)|
+|`ic_7300`|台式散热  1 屏区|`block/ic_7300`  `radio30/ic_7300.png`|POWER、AF/RF、TUNE、TUNING、MENU、MODE、BAND|屏内条形驻波|[Icom IC‑7300EUR](https://www.icomjapan.com/lineup/products/IC‑7300EUR/)|
+|`ic_7300mk2`|台式散热  1 屏区|`block/ic_7300mk2`  `radio30/ic_7300mk2.png`|POWER、AF/RF、TUNE、TUNING、MENU、MODE、BAND|屏内条形驻波|[Icom IC‑7300MK2](https://www.icomjapan.com/lineup/products/IC‑7300MK2/)|
+|`ic_7610`|台式散热  1 屏区|`block/ic_7610`  `radio30/ic_7610.png`|POWER、AF/RF、TUNE、TUNING、MAIN、MENU、BAND、MODE|屏内条形驻波|[Icom IC‑7610](https://www.icomjapan.com/lineup/products/IC‑7610/)|
+|`ic_7760`|分体  2 屏区|`block/ic_7760`  `radio30/ic_7760.png`|POWER、MENU、MODE、BAND、TUNING、TUNE、AF/RF|屏内条形驻波|[Icom IC‑7760](https://www.icomjapan.com/lineup/products/IC‑7760/)|
+|`ic_905`|分体  1 屏区|`block/ic_905`  `radio30/ic_905.png`|AF SQL、TUNING、MENU、BAND、MODE|屏内条形驻波|[Icom IC‑905](https://www.icomjapan.com/lineup/products/IC‑905/)|
+|`ic_9700`|台式散热  1 屏区|`block/ic_9700`  `radio30/ic_9700.png`|POWER、AF/RF、TUNING、MAIN、MENU、MODE、BAND|屏内条形驻波|[Icom IC‑9700](https://www.icomjapan.com/lineup/products/IC‑9700/)|
+|`ft_2980r`|车台散热  1 屏区|`block/ft_2980r`  `radio30/ft_2980r.png`|VOL、SQL、DIAL、MHz、REV、D/M|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft_710`|台式散热  1 屏区|`block/ft_710`  `radio30/ft_710.png`|POWER、AF、TUNE、FUNC、TUNING、MODE、BAND|屏内条形驻波|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft_891`|分体  1 屏区|`block/ft_891`  `radio30/ft_891.png`|A/B、TUNING、MULTI、A、B、C|屏内条形驻波|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ft_991a`|台式散热  1 屏区|`block/ft_991a`  `radio30/ft_991a.png`|POWER、AF/RF、TUNING、TUNE、MODE、BAND、F/M|屏内条形驻波|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
 |`ftdx10`|台式散热  1 屏区|`block/ftdx10`  `radio30/ftdx10.png`|TUNING、AF、TUNE、POWER、MODE、BAND、FUNC|屏内条形驻波|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
 |`ftdx101d`|台式散热  1 屏区|`block/ftdx101d`  `radio30/ftdx101d.png`|POWER、AF、TUNE、MAIN、SUB、MODE、BAND、FUNC|屏内指针驻波|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
-|`ftm\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_300dr`|分体  1 屏区|`block/ftm\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_300dr`  `radio30/ftm\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_300dr.png`|DIAL、DIAL、BAND、MODE、V/M、A/B|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
-|`ftm\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_500dr`|分体  1 屏区|`block/ftm\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_500dr`  `radio30/ftm\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_500dr.png`|DIAL、VOL、BAND、GM、MODE、A/B|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ftm_300dr`|分体  1 屏区|`block/ftm_300dr`  `radio30/ftm_300dr.png`|DIAL、DIAL、BAND、MODE、V/M、A/B|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
+|`ftm_500dr`|分体  1 屏区|`block/ftm_500dr`  `radio30/ftm_500dr.png`|DIAL、VOL、BAND、GM、MODE、A/B|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
 |`g90`|分体  1 屏区|`block/g90`  `radio30/g90.png`|AF、TUNING、TUNE、MODE、BAND、FUNC|屏内条形驻波|[Xiegu G90 产品资料](https://xiegu.eu/product/xiegu‑g90/)|
-|`tm\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_v71a`|分体  1 屏区|`block/tm\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_v71a`  `radio30/tm\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_v71a.png`|DIAL、VOL SQL、BAND、VFO、MR、F|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
-|`tm\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_d710ga`|分体  1 屏区|`block/tm\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_d710ga`  `radio30/tm\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_d710ga.png`|DIAL、VOL、A/B、VFO、MR、F、MSG|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
-|`ts\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_590sg`|台式散热  1 屏区|`block/ts\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_590sg`  `radio30/ts\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_590sg.png`|AF、TUNE、TUNING、MODE、BAND、M/V、MENU|屏内条形驻波|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
-|`ts\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_890s`|台式散热  1 屏区|`block/ts\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_890s`  `radio30/ts\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_890s.png`|POWER、TUNE、TUNING、AF/RF、MODE、BAND、MENU|屏内条形驻波|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
-|`ts\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_990s`|台式散热  2 屏区|`block/ts\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_990s`  `radio30/ts\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\_990s.png`|POWER、TUNE、MAIN、SUB、MODE、BAND、MENU、AF/RF|屏内指针驻波|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`tm_v71a`|分体  1 屏区|`block/tm_v71a`  `radio30/tm_v71a.png`|DIAL、VOL SQL、BAND、VFO、MR、F|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`tm_d710ga`|分体  1 屏区|`block/tm_d710ga`  `radio30/tm_d710ga.png`|DIAL、VOL、A/B、VFO、MR、F、MSG|仅游戏诊断|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`ts_590sg`|台式散热  1 屏区|`block/ts_590sg`  `radio30/ts_590sg.png`|AF、TUNE、TUNING、MODE、BAND、M/V、MENU|屏内条形驻波|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`ts_890s`|台式散热  1 屏区|`block/ts_890s`  `radio30/ts_890s.png`|POWER、TUNE、TUNING、AF/RF、MODE、BAND、MENU|屏内条形驻波|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
+|`ts_990s`|台式散热  2 屏区|`block/ts_990s`  `radio30/ts_990s.png`|POWER、TUNE、MAIN、SUB、MODE、BAND、MENU、AF/RF|屏内指针驻波|[Kenwood 业余无线电手册入口](https://www.kenwood.com/i/products/info/amateur.html)|
 |`repeater`|机架  1 屏区|`block/repeater`  `radio30/repeater.png`|SET、A、B|仅游戏诊断|[Yaesu 业余台资料／手册入口](https://www.yaesu.com/)|
 
 ## 安装
