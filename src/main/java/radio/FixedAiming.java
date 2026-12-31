@@ -130,7 +130,7 @@ public final class FixedAiming {
         else {
             device.setFixedAim(next,hz,cells);
             device.refreshAntenna(true);
-            if(op.equals("fixed_moon"))player.sendOverlayMessage(net.minecraft.network.chat.Component.literal(String.format(java.util.Locale.ROOT,"已对准月球：方位 %.1f°  仰角 %.1f°",next.az(),next.el())));
+            if(op.equals("fixed_moon"))Device.message(player,String.format(java.util.Locale.ROOT,"已对准月球：方位 %.1f°  仰角 %.1f°",next.az(),next.el()));
         }
         return true;
     }

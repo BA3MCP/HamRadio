@@ -34,7 +34,7 @@ final class PersonalScreen extends Screen {
         if(page==2)sampleIonosphere();
         if(page==4){button("月面 HUD 金框："+(ClientPrefs.showMoonMarker?"开":"关"),10,50,128,()->{ClientPrefs.setMoonMarker(!ClientPrefs.showMoonMarker);init();});}
         if(page==1){button("下一颗",10,50,61,()->{JsonArray a=data.getAsJsonArray("catalog");for(int i=0;i<a.size();i++)if(a.get(i).getAsJsonObject().get("id").getAsInt()==num("view")){send("sat_browse",a.get((i+1)%a.size()).getAsJsonObject().get("id").getAsInt());scroll=0;break;}});
-            button("追踪",77,50,50,()->send("sat_select",num("view")));button("取消追踪",133,50,72,()->send("sat_cancel",0));}
+            button("追踪",77,50,50,()->send("sat_select",num("view")));button("取消追踪",133,50,72,()->send("sat_cancel",0));button("自动选频补偿:"+(data.has("satAuto")&&data.get("satAuto").getAsBoolean()?"开":"关"),Math.min(210,w-136),50,Math.max(110,w-220),()->send("sat_doppler_panel",0));}
     }
     private void openPage(int page){this.page=page;scroll=0;init();}
     private void send(String s,long value){HamClient.send(s,Long.toString(value));}
@@ -104,7 +104,7 @@ final class PersonalScreen extends Screen {
             text(g,"当前事件："+data.get("events").getAsString(),11,64);
             text(g,data.get("ionosphere").getAsString(),11,84);
             if(data.has("meteorEvent"))text(g,"当前流星活动："+data.get("meteorEvent").getAsString(),11,104);
-            text(g,"副手持个人面板，主手持手台，打开《追星》选择卫星。",11,125);
+            text(g,"副手持个人面板，主手持手台，打开《追星》选择卫星；追踪时自动选好上下行频率并补偿多普勒。",11,125);
         }
         else{
             JsonObject s=null;for(JsonElement e:data.getAsJsonArray("catalog")){var j=e.getAsJsonObject();if(j.get("id").getAsInt()==num("view"))s=j;}
@@ -114,7 +114,7 @@ final class PersonalScreen extends Screen {
                 else text(g,String.format(Locale.ROOT,"上行 %.5f  下行 %.5f MHz",up/1e6,down/1e6),11,83);
                 text(g,s.get("note").getAsString(),11,95);}
             String sample=data.get("sample").getAsBoolean()?"示例站":"观测点";text(g,String.format(Locale.ROOT,"%s %.2f°, %.2f°  轨道 %s",sample,data.get("lat").getAsDouble(),data.get("lon").getAsDouble(),num("epoch")==0?"无":UTC.format(Instant.ofEpochSecond(num("epoch")))),11,107);
-            if(data.has("look")&&!data.get("look").isJsonNull()){var q=data.getAsJsonObject("look");text(g,String.format(Locale.ROOT,"方位 %.1f°  仰角 %+.1f°",q.get("az").getAsDouble(),q.get("el").getAsDouble()),11,119);}else text(g,"公开轨道数据缺失或已过期；追踪暂停。",11,119);
+            if(data.has("look")&&!data.get("look").isJsonNull()){var q=data.getAsJsonObject("look");text(g,String.format(Locale.ROOT,"方位 %.1f° 仰角 %+.1f° 多普勒 %+.2fkHz %s",q.get("az").getAsDouble(),q.get("el").getAsDouble(),data.has("satRxDopplerHz")?data.get("satRxDopplerHz").getAsDouble()/1000.0:0.0,data.has("satAuto")&&data.get("satAuto").getAsBoolean()?"CAT开":"手动"),11,119);}else text(g,"公开轨道数据缺失或已过期；追踪暂停。",11,119);
             text(g,"过境（滚轮查看）  峰值仰角  升起倒计时",11,131);var list=data.getAsJsonArray("passes");int page=Math.max(1,(h-148)/13);scroll=Math.min(scroll,Math.max(0,list.size()-page));
             for(int i=scroll;i<Math.min(list.size(),scroll+page);i++){var p=list.get(i).getAsJsonObject();long rise=p.get("rise").getAsLong(),dt=Math.max(0,rise-num("now"));text(g,String.format(Locale.ROOT,"%02d  %s    %.1f°    %s",i+1,UTC.format(Instant.ofEpochSecond(rise)),p.get("max").getAsDouble(),dt==0?"已升起":dt/3600+"h "+dt%3600/60+"m "+dt%60+"s"),11,144+(i-scroll)*13);}
         }super.extractRenderState(g,a,b,t);

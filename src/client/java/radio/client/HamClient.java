@@ -22,6 +22,7 @@ public final class HamClient implements ClientModInitializer {
     private static boolean wasHeld, wasMorse;
     private static int ticks;
     private static int cadence;
+    private static boolean lastSpecOpen;
     private static boolean listen;
     static boolean cwAllowed;
     static boolean cwKeyboard;
@@ -53,6 +54,7 @@ public final class HamClient implements ClientModInitializer {
                 var j=root.getAsJsonObject();AUDIO.overload=j.has("overload")?j.get("overload").getAsDouble():0;AUDIO.channel(new RadioAudio.Channel(j.get("active").getAsBoolean(),j.get("open").getAsBoolean(),j.has("txNoise")&&j.get("txNoise").getAsBoolean(),j.get("mode").getAsInt(),j.get("hz").getAsLong(),j.get("storm").getAsDouble(),j.get("flash").getAsDouble(),j.get("noise").getAsDouble(),System.nanoTime(),j.has("pitch")?j.get("pitch").getAsInt():700,j.has("bandwidth")?j.get("bandwidth").getAsInt():500));return;
             }
             if(s.op().equals("relay_tail")){AUDIO.relayTail(root.getAsJsonObject().get("frames").getAsInt());return;}
+            if(s.op().equals("qso")){if(client.gui.screen() instanceof RadioPanel p)p.updateQso(root.getAsJsonObject());return;}
             if(s.op().equals("meteor_sky")){MeteorVision.update(client,root);return;}
             if(s.op().equals("sweep")){var o=root.getAsJsonObject();if(client.gui.screen() instanceof AnalyzerScreen q)q.update(o);else client.gui.setScreen(new AnalyzerScreen(o));return;}
             if(WaveVision.handle(client,s.op(),root))return;
@@ -107,9 +109,10 @@ public final class HamClient implements ClientModInitializer {
         AntennaPreview.tick(mc);ticks++;
         boolean ptt=false;var panel=mc.gui.screen() instanceof RadioPanel p?p:null;
         boolean held=mc.gui.screen()==null&&hasRadio(mc);
-        if((panel!=null||SstvClient.active)&&ticks%20==0)send("heartbeat","");
         boolean listening=held||panel!=null;
         boolean specOpen=panel!=null&&panel.spectrumViewOpen();
+        if((panel!=null||SstvClient.active||CwKeyer.textActive())&&(ticks%20==0||specOpen!=lastSpecOpen))send("heartbeat",specOpen?"1":"0");
+        lastSpecOpen=specOpen;
         AUDIO.tap.setActive(specOpen,panel!=null?panel.frequency("activeHz"):0,panel!=null?panel.real("noise"):-130);
         radio.RadioCatalog.Mode pm=panel!=null&&panel.radio()?safeMode(panel.str("mode")):null;
         AUDIO.tap.setSynth(specOpen&&panel.bool("keyed")&&(pm==radio.RadioCatalog.Mode.FT8||pm==radio.RadioCatalog.Mode.APRS),pm,false);
@@ -123,16 +126,17 @@ public final class HamClient implements ClientModInitializer {
         SstvClient.rxEnabled=SstvClient.rxWanted;
         SstvClient.rxMode=panel==null?-1:panel.sstvRxMode();
         boolean sstv=SstvClient.active;
-        cwAllowed=panel!=null&&panel.canKey()&&panel.str("mode").equals("CW");
+        boolean cwManualAllowed=panel!=null&&panel.canKey()&&panel.str("mode").equals("CW");
+        cwAllowed=cwManualAllowed||CwKeyer.textActive();
         CwKeyer.arm(cwAllowed);
-        if(cwAllowed){boolean raw=key(mc,CW);if(raw!=cwKeyboard){cwKeyboard=raw;CwKeyer.keyboard(raw);}}
+        if(cwManualAllowed){boolean raw=key(mc,CW);if(raw!=cwKeyboard){cwKeyboard=raw;CwKeyer.keyboard(raw);}}
         else cwKeyboard=false;
         byte[] cwFrame=cwAllowed?CwKeyer.poll():null;
         boolean cw=cwFrame!=null||cwAllowed&&CwKeyer.active();
         boolean keyed=ptt||sstv||cw;
         if(keyed){if(!wasHeld||wasMorse!=cw||ticks%4==0)send(cw?"cw":"ptt",cw?"stream":!wasHeld?"":"hold");}
         else if(wasHeld)send("release","");
-        AUDIO.capture(ptt&&!carrier&&!sstv&&!cw);
+        AUDIO.capture(ptt&&!carrier&&!sstv&&!cw&&!CwKeyer.textActive());
         int count=++cadence%2==0?2:3;
         if(keyed&&!carrier&&ClientPlayNetworking.canSend(Packets.Voice.TYPE))for(int i=0;i<(sstv||cw?count:5);i++){
             byte[] b=sstv?SstvClient.poll():cw?(i==0?cwFrame:CwKeyer.poll()):AUDIO.poll();

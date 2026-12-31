@@ -3,10 +3,16 @@ package radio;
 /** P.372-14 Table 1 medians plus the inherited game atmosphere. All terms combined as power. */
 final class ReceiverNoise {
     static final String DEFAULT="rural";
+    /**
+     * Noise powers in dBm at reference temperature: thermal = kTB, receiver = receiver-added noise kT_rx B (so sum(thermal, receiver) = kTB * NF),
+     * and for non-legacy budgets external = external-added noise above kTB (so antenna-port total noise is sum(thermal, external)).
+     * In legacy mode external keeps its historical pre-corrected field and total() keeps the legacy summation unchanged.
+     */
     record Parts(double thermal,double receiver,double external,int environment,boolean legacy){
-        double total(){return sum(sum(thermal,receiver),external);}
+        double antennaPortDbm(){return legacy?external:sum(thermal,external);}
+        double total(){return legacy?sum(sum(thermal,receiver),external):sum(antennaPortDbm(),receiver);}
         /** Noise power at receiver input AFTER a passive pre-LNA attenuator: antenna noise scales by ATT loss, internal receiver noise does not. */
-        double totalAtMixer(double attDb){return attDb<=0||legacy?total():sum(external-attDb,receiver);}
+        double totalAtMixer(double attDb){return attDb<=0||legacy?total():sum(antennaPortDbm()-attDb,receiver);}
     }
     static double sum(double a,double b){
         if(a==Double.NEGATIVE_INFINITY)return b;if(b==Double.NEGATIVE_INFINITY)return a;
@@ -28,7 +34,10 @@ final class ReceiverNoise {
         double atmosphere=interpolate(mhz,p)+Math.clamp(daylight,0,1)*3-beyond+thunder;
         double nf=Double.isFinite(nfDb)?Math.max(0,nfDb):0.8;
         double thermal=-174+10*Math.log10(bw),receiver=thermal+10*Math.log10(Math.max(1e-4,Math.pow(10,nf/10)-1));
-        return new Parts(thermal,receiver,thermal+sum(man,sum(galaxy,atmosphere))+weather,environment,false);
+        double faDb=sum(man,sum(galaxy,atmosphere))+weather;
+        // External-added noise above kTB: kTB*(10^(Fa/10)-1), so sum(thermal, external) equals the antenna-port total k*T_ant*B.
+        double extAdded=thermal+10*Math.log10(Math.max(1e-12,Math.pow(10,faDb/10)-1));
+        return new Parts(thermal,receiver,extAdded,environment,false);
     }
     static double floor(long hz,int bw,int environment,double daylight,double weather,double thunder){return parts(hz,bw,environment,daylight,weather,thunder).total();}
     private static double interpolate(double mhz,PropagationProfile p){

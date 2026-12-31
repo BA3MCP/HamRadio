@@ -71,6 +71,8 @@ public final class Device extends BlockEntity {
     double wetness, matchGamma=-1, matchRe, matchIm, radialDroop=22.5;
     /** 0=V, 1=H, 2=RHCP, 3=LHCP (switchable on new precision Yagis; default RHCP on those). */
     public int polarMode;
+    /** Selected output channel (0..3 = A..D) for the passive coax_selector switch block. */
+    public int switchCh;
     boolean vectorMatch;
     // Repeater TOT runtime state (not persisted).
     long relayTOTStart, relayTOTBlockUntil, relayInActiveTick;
@@ -161,7 +163,8 @@ public final class Device extends BlockEntity {
     static Device peer(ServerLevel l,Link link){if(link==null)return null;Device d=at(l,link.pos);return d!=null&&d.serial.toString().equals(link.serial)?d:null;}
     @Override public void setRemoved(){if(level instanceof ServerLevel l){var a=LOADED.get(l);if(a!=null)a.remove(worldPosition,this);}super.setRemoved();}
     void sync(){setChanged();if(level instanceof ServerLevel l)l.sendBlockUpdated(worldPosition,getBlockState(),getBlockState(),Block.UPDATE_CLIENTS);}
-    static void message(ServerPlayer p,String s){p.sendOverlayMessage(Component.literal(s));}
+    static String tag(String s){return s!=null&&s.startsWith("[HMR]")?s:"[HMR] "+s;}
+    static void message(ServerPlayer p,String s){p.sendOverlayMessage(Component.literal(tag(s)));}
     @Override public ClientboundBlockEntityDataPacket getUpdatePacket(){return ClientboundBlockEntityDataPacket.create(this);}
     @Override public CompoundTag getUpdateTag(net.minecraft.core.HolderLookup.Provider p){return saveWithoutMetadata(p);}
     @Override protected void loadAdditional(ValueInput i){
@@ -172,7 +175,7 @@ public final class Device extends BlockEntity {
         fixedClearance=Set.of();
         antennaHz=i.getLongOr("antenna_geometry_hz",0);antennaClear=i.getBooleanOr("antenna_clear",false);rotorActive=i.getBooleanOr("rotor_active",false);rotorEpoch=i.getLongOr("rotor_epoch",0);rotorAngle=i.getDoubleOr("rotor_angle",0);
         tuner=i.getBooleanOr("tuner_installed",false);tuneFrequency=i.getLongOr("tuner_frequency",0);tuneAntenna=i.getStringOr("tuner_antenna","");tuneBand=i.getStringOr("tuner_band","");radialDroop=Math.clamp(i.getDoubleOr("radial_droop",22.5),10,45);
-        polarMode=YagiDesign.isKind(kind)?Math.clamp(i.getIntOr("polar_mode",2),0,3):0;
+        polarMode=YagiDesign.isKind(kind)?Math.clamp(i.getIntOr("polar_mode",2),0,3):0;switchCh=Math.clamp(i.getIntOr("switch_ch",0),0,3);
         band=i.getStringOr("band",kind.equals("portable_hf")?"20 m":"");moreRf.clear();for(Link x:i.listOrEmpty("additional_rf",Link.CODEC)){if(x.length>0&&moreRf.size()<8)moreRf.add(migrateLink(x,true));} rf=i.read("rf",Link.CODEC).map(x->migrateLink(x,true)).orElse(null);power.clear();for(Link x:i.listOrEmpty("power",Link.CODEC)){if(x.length>0&&power.size()<MAX_LINKS)power.add(migrateLink(x,false));}
         docked=i.read("docked",ItemStack.CODEC).filter(s->s.getItem() instanceof GearItems.Handheld).orElse(ItemStack.EMPTY);
         display=new RadioDisplay(i.getLongOr("screen_a",0),i.getLongOr("screen_b",0));
@@ -181,7 +184,7 @@ public final class Device extends BlockEntity {
     @Override protected void saveAdditional(ValueOutput o){
         super.saveAdditional(o);o.putString("serial",serial.toString());if(owner!=null)o.putString("owner",owner.toString());o.putLong("energy",energy);
         o.putBoolean("burnt",burnt);if(scheduledBurn>0)o.putLong("scheduled_burn",scheduledBurn);if(battery())o.putLong("capacity",capacity);if(kind.equals("solar_panel")){o.putLong("dust_age",dustAge);o.putLong("dust_tick",dustTick);}if(antennaEndpoint()){o.putDouble("wetness",wetness);o.putDouble("radial_droop",radialDroop);}if(matchGamma>=0)o.putDouble("match_gamma",matchGamma);if(!moreRf.isEmpty()){var rs=o.list("additional_rf",Link.CODEC);for(Link x:moreRf)rs.add(x);}
-        o.putBoolean("shared",shared);o.putBoolean("enabled",enabled);o.putString("band",band);if(rf!=null)o.store("rf",Link.CODEC,rf);
+        o.putBoolean("shared",shared);o.putBoolean("enabled",enabled);if(kind.equals("coax_selector"))o.putInt("switch_ch",switchCh);o.putString("band",band);if(rf!=null)o.store("rf",Link.CODEC,rf);
         if(rotator!=null)o.store("rotator",CompoundTag.CODEC,rotator.tag());
         if(fixedAim!=null){o.putBoolean("fixed_aim",true);o.putDouble("fixed_az",fixedAim.az());o.putDouble("fixed_el",fixedAim.el());}
         if(antenna()){o.putLong("antenna_geometry_hz",antennaHz);o.putBoolean("antenna_clear",antennaClear);if(YagiDesign.isKind(kind))o.putInt("polar_mode",polarMode);}
@@ -256,6 +259,7 @@ public final class Device extends BlockEntity {
     double distance2(ServerPlayer p){return p.position().add(0,.5,0).distanceToSqr(Vec3.atCenterOf(worldPosition));}
     String info(ServerLevel l){
         if(battery())return "储能 "+energy+" / "+capacity+" FE";
+        if(kind.equals("coax_selector"))return "公共端 IN 导通至通道 "+("ABCD".charAt(switchCh))+"（无源切换，插损约 0.15 dB）";
         if(generator())return "发电 "+gen+" FE/秒"+(kind.equals("solar_panel")?"  积灰效率 "+Math.round(100*WeatherPhysics.dust(dustAge/24000.0))+"%":"");
         if(antennaEndpoint())return (band.isEmpty()?"未调谐":"谐振 "+band)+(obstruction==null?"":"  受阻："+obstruction.toShortString()+"（接线保留）")+("160 m".equals(band)&&!kind.equals("inverted_v_160")?"  请切回兼容短波，或使用 160 m 专用倒 V（接线保留）":"");
         return (available(l,1)?"已供电":"未供电")+(dock()?"  "+(docked.isEmpty()?"空座":docked.getHoverName().getString()):"");
