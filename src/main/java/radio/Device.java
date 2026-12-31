@@ -85,31 +85,62 @@ public final class Device extends BlockEntity {
         // A legacy out-of-group tune stays inactive until manually moved to a legal band.
         return RadioCatalog.compatibleAntenna(kind,requested)&&(!RadioCatalog.compatibleAntenna(kind,current)||RadioCatalog.sameDeployment(kind,current,requested));
     }
+    record CoaxSwitchPath(Device antenna,long metres,int switches,Link headLink){}
+    private Map<String,Device> coaxDeviceMap(ServerLevel l,int maxNodes){
+        Map<String,Device> map=new LinkedHashMap<>();
+        ArrayDeque<Device> queue=new ArrayDeque<>();
+        map.put(serial.toString(),this);queue.add(this);
+        while(!queue.isEmpty()&&map.size()<maxNodes){
+            Device cur=queue.pollFirst();
+            for(Link x:cur.radioLinks()){
+                Device p=peer(l,x);if(p==null||p.isRemoved())continue;
+                String id=p.serial.toString();
+                if(map.containsKey(id))continue;
+                map.put(id,p);queue.addLast(p);
+                if(map.size()>=maxNodes)break;
+            }
+        }
+        return map;
+    }
+    private static Map<String,SwitchTopology.Node> topologyNodes(Map<String,Device> map){
+        Map<String,SwitchTopology.Node> nodes=new HashMap<>();
+        for(var en:map.entrySet()){
+            Device d=en.getValue();var links=new ArrayList<SwitchTopology.Link>();
+            for(Link l:d.radioLinks())links.add(new SwitchTopology.Link(l.serial(),l.port(),l.length()));
+            nodes.put(en.getKey(),new SwitchTopology.Node(en.getKey(),d.kind.equals("coax_selector"),d.enabled&&!d.burnt,d.switchCh,links));
+        }
+        return nodes;
+    }
     /**
-     * RF coax neighbours of this device, traversing passive coax_selector switches via SwitchTopology: from a radio
-     * side to the antenna on the selected OUT channel; from an antenna side to IN radio when its channel is selected.
+     * RF coax endpoints reachable through direct coax and conducted coax_selector paths (selected OUT channels only,
+     * multi-hop cascade supported, cycle-safe). RF still follows the switch's selected channel only.
      */
     List<Device> rfNeighborsThroughSwitch(ServerLevel l){
-        var out=new ArrayList<Device>();if(l==null)return out;
-        Set<String> seen=new HashSet<>(),seenSwitch=new HashSet<>();
-        for(Link x:radioLinks()){
-            Device peer=peer(l,x);if(peer==null)continue;
-            if(peer.kind.equals("coax_selector")){
-                if(!seenSwitch.add(peer.serial.toString()))continue;
-                var plinks=new ArrayList<SwitchTopology.PortLink>();for(Link sl:peer.radioLinks())plinks.add(new SwitchTopology.PortLink(sl.serial(),sl.port()));
-                boolean on=peer.enabled&&!peer.burnt;
-                var targets=SwitchTopology.throughSwitch(radio(),serial.toString(),plinks,on,peer.switchCh);
-                if(!targets.isEmpty()){
-                    String tid=targets.get(0);
-                    for(Link sl:peer.radioLinks())if(sl.serial().equals(tid)){
-                        Device target=peer(l,sl);
-                        if(target!=null&&!target.kind.equals("coax_selector")&&seen.add(target.serial.toString())){
-                            if(radio()?target.antennaEndpoint():target.radio())out.add(target);
-                        }
-                        break;
-                    }
-                }
-            }else if(seen.add(peer.serial.toString()))out.add(peer);
+        List<Device> out=new ArrayList<>();if(l==null)return out;
+        Map<String,Device> map=coaxDeviceMap(l,512);
+        for(String id:SwitchTopology.reachable(topologyNodes(map),serial.toString()).keySet()){
+            Device d=map.get(id);if(d!=null&&d!=this)out.add(d);
+        }
+        return out;
+    }
+    /** Multi-hop switch paths from this radio to antenna endpoints with physical cable metres and switch hop count. */
+    List<CoaxSwitchPath> coaxSwitchPaths(ServerLevel l){
+        List<CoaxSwitchPath> out=new ArrayList<>();if(l==null)return out;
+        Map<String,Device> map=coaxDeviceMap(l,512);
+        for(var r:SwitchTopology.reachable(topologyNodes(map),serial.toString()).values()){
+            if(r.switches()<=0)continue;
+            Device target=map.get(r.serial());if(target==null||target==this)continue;
+            Link head=null;for(Link x:radioLinks())if(x.serial().equals(r.firstPeer())){head=x;break;}
+            if(head!=null)out.add(new CoaxSwitchPath(target,r.metres(),r.switches(),head));
+        }
+        return out;
+    }
+    /** Control-plane coax neighbours ignoring switch selection so rotators on all OUT channels stay controllable. */
+    List<Device> controlNeighborsThroughSwitch(ServerLevel l){
+        List<Device> out=new ArrayList<>();if(l==null)return out;
+        Map<String,Device> map=coaxDeviceMap(l,256);
+        for(String id:SwitchTopology.controlReachable(topologyNodes(map),serial.toString(),256)){
+            Device d=map.get(id);if(d!=null&&d!=this)out.add(d);
         }
         return out;
     }

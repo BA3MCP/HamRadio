@@ -15,7 +15,11 @@ final class RadioPanel extends Screen {
     private EditBox input,gridInput;
     private String cwDraft="";
     private JsonObject qsoData;
-    void updateQso(JsonObject j){this.qsoData=j;}
+    private int qsoPage;private long qsoWheelAt;
+    void updateQso(JsonObject j){this.qsoData=j;this.viewOffset=0;if(j!=null&&j.has("page"))this.qsoPage=Math.max(0,j.get("page").getAsInt());}
+    private int qsoRows(){return Math.clamp((h-146)/13,3,50);}
+    private void qsoFetch(int page){qsoPage=Math.max(0,page);viewOffset=0;send("qso_sync",qsoPage+","+qsoRows());}
+    private int qsoNum(String key,int def){return qsoData!=null&&qsoData.has(key)?qsoData.get(key).getAsInt():def;}
     private String gridDraft,gridSent;
     private int gridDelay,gridAck;
     private int tab, left, top, w,h, viewOffset, operation;
@@ -43,7 +47,6 @@ final class RadioPanel extends Screen {
     private long noiseHighlightUntil;
     private JsonObject noiseInfo(){return data.has("noiseInfo")?data.getAsJsonObject("noiseInfo"):new JsonObject();}
     private String noiseKey(String key){var n=noiseInfo();return n.has(key)?n.get(key).getAsString():"";}
-    boolean carrierOnly(){return str("mode").equals("DSTAR")||str("mode").equals("C4FM");}
     private String noiseLabel(String key){return switch(key){case "quiet"->"安静";case "rural"->"乡村";case "suburban"->"郊区";case "urban"->"城区";case "auto"->"自动";default->"—";};}
     private static final List<String> NOISE_OPTIONS=List.of("quiet","rural","suburban","urban","auto");
     private void noiseLine(GuiGraphicsExtractor g,int y){
@@ -138,10 +141,10 @@ final class RadioPanel extends Screen {
             button((tab==i?"• ":"")+tabs[i],8+slot*(w-16)/slots,47,(w-16)/slots-2,17,()->setTab(k));
         }
         if(tab==7){
-            button("刷新",8,68,58,17,()->send("qso_sync",""));
+            button("刷新",8,68,58,17,()->qsoFetch(qsoPage));
             button("导出 CSV",70,68,74,17,()->send("qso_export",""));
-            button("上一页",w-134,68,60,17,()->{viewOffset=Math.max(0,viewOffset-8);rebuild();});
-            button("下一页",w-68,68,60,17,()->{viewOffset+=8;rebuild();});
+            button("上一页",w-134,68,60,17,()->qsoFetch(qsoPage-1));
+            button("下一页",w-68,68,60,17,()->qsoFetch(qsoPage+1));
         }
         if(tab==6){
             String[] labels={"手动","目标坐标","卫星跟踪","月球跟踪"};int section=(w-16)/6;
@@ -278,7 +281,7 @@ final class RadioPanel extends Screen {
             toneScroll=Math.clamp(toneScroll+(vertical<0?1:-1),0,toneScrollMax());return true;
         }
         if(vertical!=0&&ft8()){viewOffset=Math.clamp(viewOffset+(vertical<0?1:-1),0,Math.max(0,ftRows(false).size()-ftLines()));return true;}
-        if(vertical!=0&&tab==7){int n=qsoData!=null&&qsoData.has("entries")?qsoData.getAsJsonArray("entries").size():0;viewOffset=Math.clamp(viewOffset+(vertical<0?1:-1),0,Math.max(0,n-1));return true;}
+        if(vertical!=0&&tab==7){long now=System.currentTimeMillis();if(now-qsoWheelAt>=120){qsoWheelAt=now;qsoFetch(qsoPage+(vertical<0?1:-1));}return true;}
         if(vertical!=0&&tab==6&&operation==2){viewOffset=Math.clamp(viewOffset+(vertical<0?1:-1),0,Math.max(0,list("rotPass").size()-Math.max(1,(h-198)/13)));return true;}
         if(vertical!=0&&(!radio()||tab==1||tab==4)){
             int n=list(radio()&&tab==4?"log":"lines").size();int page=!radio()?Math.max(1,(h-100)/14):tab==1?Math.max(1,(h-202)/14):Math.max(1,(h-95)/14);
@@ -313,7 +316,7 @@ final class RadioPanel extends Screen {
         for(int j=0;j<p.height();j+=stride)for(int i=0;i<p.width();i+=stride)
             fill(g,x+i/stride,y+j/stride,x+i/stride+1,y+j/stride+1,0xff000000|p.pixels()[j*p.width()+i]);
     }
-    private void setTab(int t){flushGrid();tab=t;viewOffset=0;toneMenu=0;rebuild();if(t==7)HamClient.send("qso_sync","");}
+    private void setTab(int t){flushGrid();tab=t;viewOffset=0;toneMenu=0;rebuild();if(t==7){qsoPage=0;qsoFetch(0);}}
     private static String tr(String key,Object... args){return Component.translatable(key,args).getString();}
     private static String swrText(double n){return n>=99?"过量程":String.format(Locale.ROOT,"%.2f:1",n);}
     @Override public boolean isPauseScreen(){return false;}
@@ -340,19 +343,18 @@ final class RadioPanel extends Screen {
             }
             if(bool("fixedAim"))text(g,"0° 北、90° 东；「对月指向」一次对月，±0.5° 按钮微调；固定天线需自行跟踪月升落",8,149,0xffa9dfeb);
             if(bool("polarSwitch")&&bool("moonUp"))text(g,String.format(Locale.ROOT,"当前月亮：方位 %.1f°  仰角 %.1f°  %s",real("moonAz"),real("moonEl"),str("moonPhaseName")),8,161,0xffd6c38a);
-            if(!bool("fixedAim")&&bool("rotDevice"))text(g,str("rotStatus")+(data.has("moonPreaim")?"（预指月出 "+(bool("moonPreaim")?"开":"关")+"）":""),8,145,0xffa8d6de);
+            if(!bool("fixedAim")&&bool("rotDevice"))text(g,font.plainSubstrByWidth(str("rotStatus")+(data.has("moonPreaim")?"（预指月出 "+(bool("moonPreaim")?"开":"关")+"）":""),w-16),8,145,0xffa8d6de);
             if(bool("coaxSwitch")){
                 text(g,"无源同轴开关：当前导通 通道 "+("ABCD".charAt(Math.clamp(num("switchCh"),0,3))+"　插损约 0.15 dB"),8,68,0xffd6c38a);
                 text(g,str("inInfo"),8,84,bool("inConnected")?0xff93f2ac:0xffffa76d);
                 int yy=132;for(String line:list("swLines")){text(g,line,8,yy,0xffd6e4f3);yy+=13;}
-                text(g,"接线：同轴连接「电台 ANT ↔ 本开关」与「本开关 ↔ 天线」（最多 4 副）；",8,190,0xffa8d6de);
-                text(g,"潜行右键同轴目标断开。切换通道后需重新做天调匹配；发射中切换会冲击功放发热。",8,205,0xffa8d6de);
+                text(g,font.plainSubstrByWidth("接线：IN 接电台或上级开关 OUT，A–D 接天线或下级 IN（可级联）；",w-16),8,190,0xffa8d6de);
+                text(g,font.plainSubstrByWidth("切换通道后建议重做天调匹配；发射中切换冲击功放。云台在列表中始终可控。",w-16),8,205,0xffa8d6de);
             }
             int y=bool("fixedAim")?174:bool("polarSwitch")?174:70;for(var s:list("lines").stream().skip(viewOffset).limit(bool("coaxSwitch")?0:Math.max(0,(h-y-12)/14)).toList()){text(g,s,8,y,0xffd6e4f3);y+=14;}
             super.extractRenderState(g,mx,my,f);return;
         }
-        boolean carrierDetected=data.has("meterRx")&&(str("rxMode").equals("DSTAR")||str("rxMode").equals("C4FM"));
-        String io=bool("keyed")?"TX":carrierDetected?"RX 载波":HamClient.AUDIO.receiving()||bool("rxTail")?"RX":bool("ready")?"STBY":"OFF";
+        String io=bool("keyed")?"TX":HamClient.AUDIO.receiving()||bool("rxTail")?"RX":bool("ready")?"STBY":"OFF";
         String freqs;
         if(bool("dual")){
             String markA=bool("dwHasLast")&&!bool("dwLastB")?".":"",markB=bool("dwHasLast")&&bool("dwLastB")?".":"";
@@ -363,7 +365,7 @@ final class RadioPanel extends Screen {
             freqs=io+(tag.isEmpty()?"":" "+tag)+"   "+(bool("selB")?a+"   ▶"+b:"▶"+a+"   "+b)+(listenTag.isEmpty()?"":"   "+listenTag);
         }else freqs=String.format(Locale.ROOT,"%s   %.6f MHz",io,frequency("activeHz")/1e6);
         text(g,freqs,8,24,bool("keyed")?0xffffa76d:0xff93f2ac);
-        text(g,carrierOnly()?str("mode")+"  实验性 · 未实现编解码":"模式 / 调制 "+str("mode")+"  "+str("band")+"  "+real("power")+" W",8,35,0xff9cd3df);
+        text(g,"模式 / 调制 "+str("mode")+"  "+str("band")+"  "+real("power")+" W",8,35,0xff9cd3df);
         if((bool("keyed")||HamClient.AUDIO.wanted)&&isVoiceMode()&&!SstvClient.active){
             int start=Math.max(8,w-89);fill(g,start,29,w-8,34,0xff243b49);
             fill(g,start,29,start+(int)((w-8-start)*HamClient.AUDIO.meter),34,HamClient.AUDIO.meter>.88?0xffff8d57:0xff65dbac);
@@ -381,7 +383,7 @@ final class RadioPanel extends Screen {
             if(powered)spectrum(g,fx,y,w-fx-8,body);else{fill(g,fx,y,w-8,y+body,0xff000000);text(g,"无供电",fx+3,y+7,0xffffffff);clearWaterfall();}
             if(!compact)text(g,db+"  步进 "+num("step")+" Hz",8,h-81,0xffa3d9e6);
             if(bool("overloadActive"))text(g,"前端过载！信道页开衰减",w-168,h-81,0xffff6b6b);
-            if(w>=328)text(g,(carrierOnly()?"仅载波 ":"按讲 ")+HamClient.PTT.getTranslatedKeyMessage().getString(),121,h-62,0xff768c9e);
+            if(w>=328)text(g,"按讲 "+HamClient.PTT.getTranslatedKeyMessage().getString(),121,h-62,0xff768c9e);
         }else if(tab==1){
             text(g,str("info")+"  "+(bool("ready")?"可通联":bool("powered")?"检查天线与调谐":"无电"),8,cy,0xff9adbbd);
             String a=str("antenna");text(g,"天线："+(a.isBlank()?"未接或不可用":Component.translatable((a.equals("rubber_duck")||a.equals("portable_yagi")?"item":"block")+".hamradio."+a).getString())+"  SQL "+num("sql")+"  呼号 "+str("call"),8,134,0xffd6e4f3);
@@ -452,7 +454,7 @@ final class RadioPanel extends Screen {
         }else if(tab==6){
             if(!data.has("rotId")){text(g,"未找到可操作的云台：用同轴馈线连接电台和云台八木。",8,88,0xffffa76d);}
             else{
-                text(g,"云台 "+str("rotPos")+"  "+str("rotBand")+"  "+str("rotStatus"),8,85,0xff9adbbd);
+                text(g,font.plainSubstrByWidth("云台 "+str("rotPos")+"  "+str("rotBand")+"  "+str("rotStatus"),w-16),8,85,0xff9adbbd);
                 text(g,String.format(Locale.ROOT,"实际 %.1f° / %.1f°  →  目标 %.1f° / %.1f°",real("rotAz"),real("rotEl"),real("rotWantAz"),real("rotWantEl")),8,102,0xffc3eefa);
                 text(g,str("rotLanding"),8,118,0xffa8d6de);
                 if(operation==0&&h>175)text(g,"方位 0° 北、90° 东  仰角 −10° 至 95°",8,164,0xffa8d6de);
@@ -482,17 +484,17 @@ final class RadioPanel extends Screen {
         }else if(tab==5){
             int y=cy;for(String s:list("log").reversed().stream().skip(viewOffset).limit(Math.max(0,(h-95)/14)).toList()){text(g,s,8,y,0xffd6e4f3);y+=14;}
         }else if(tab==7){
-            int maxR=Math.max(3,(h-124)/13);
+            int maxR=qsoRows();
             if(qsoData!=null&&qsoData.has("stats")){
                 var st=qsoData.getAsJsonObject("stats");
-                text(g,String.format(Locale.ROOT,"记录 %d 条 · 不同台友 %d 位 · 月面 %d 次 · 卫星 %d 次 · FT8 %d 次",st.get("count").getAsInt(),st.get("peers").getAsInt(),st.get("eme").getAsInt(),st.get("sat").getAsInt(),st.get("ft8").getAsInt()),8,90,0xffd6c38a);
+                String summary=String.format(Locale.ROOT,"记录 %d 条 · 台友 %d 位 · 月面 %d · 卫星 %d · FT8 %d · 第 %d/%d 页",st.get("count").getAsInt(),st.get("peers").getAsInt(),st.get("eme").getAsInt(),st.get("sat").getAsInt(),st.get("ft8").getAsInt(),qsoNum("page",0)+1,Math.max(1,qsoNum("pages",1)));
+                text(g,font.plainSubstrByWidth(summary,w-16),8,90,0xffd6c38a);
             }else text(g,"通联日志：点「刷新」加载（自动保存于存档 data/hamradio-qso.json）",8,90,0xffd6c38a);
             text(g,"UTC 时间     对方呼号          频率 MHz   模式  报告  路径        距离 km",8,105,0xff8fc7d9);
             if(qsoData!=null&&qsoData.has("entries")){
                 var arr=qsoData.getAsJsonArray("entries");
-                viewOffset=Math.min(viewOffset,Math.max(0,arr.size()-1));
                 int y=119;
-                for(int i=viewOffset;i<Math.min(arr.size(),viewOffset+maxR);i++){
+                for(int i=0;i<Math.min(arr.size(),maxR);i++){
                     var e=arr.get(i).getAsJsonObject();
                     String line=String.format(Locale.ROOT,"%-11s  %-14s  %-8s  %-4s  %-4s  %-9s  %s",e.get("time").getAsString(),e.get("peer").getAsString(),e.get("mhz").getAsString(),e.get("mode").getAsString(),e.get("report").getAsString(),e.get("path").getAsString(),e.get("dist").getAsString());
                     text(g,font.plainSubstrByWidth(line,w-16),8,y,0xffd6e4f3);y+=13;

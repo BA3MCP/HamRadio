@@ -33,7 +33,7 @@ final class Tuning {
     boolean emeDopplerAuto=defaultEmeDopplerAuto;
     /** Satellite tracking auto frequency select + Doppler CAT compensation; enabled by default and remembered per radio. */
     boolean satDopplerAuto=defaultSatDopplerAuto;
-    long satBaseRx,satBaseTx,satLastA,satLastB;
+    long satBaseRx,satBaseTx,satLastA,satLastB,satFollowId;
     Mode mode;
     String call="", grid="";
     String grid4(){return Ft8Messages.grid4(grid);}
@@ -42,18 +42,18 @@ final class Tuning {
     final Mode[] memoryModes=new Mode[8];
     Tuning(Model m){ hz=m.home();mode=m.initial(); }
     static Tuning read(CompoundTag tag,Model m){
-        Tuning t=new Tuning(m); t.hz=tag.getLongOr("frequency",t.hz); t.mode=parse(tag.getStringOr("mode",t.mode.name()),t.mode);
+        Tuning t=new Tuning(m); t.hz=tag.getLongOr("frequency",t.hz); t.mode=parseSaved(tag.getStringOr("mode",t.mode.name()),t.mode);
         t.step=Math.clamp(tag.getIntOr("step",5),0,RadioCatalog.STEPS.length-1);t.power=Math.clamp(tag.getIntOr("power",1),0,m.powers().length-1);
         t.squelch=Math.clamp(tag.getIntOr("sql",0),0,9); int limit=m.id().equals("repeater")?35_000_000:20_000_000;t.offset=Math.clamp(tag.getIntOr("offset",0),-limit,limit);
         t.tone=Math.clamp(tag.getIntOr("tone",0),0,4541);t.call=tag.getStringOr("call","");t.relay=tag.getBooleanOr("relay",false); t.memory=Math.clamp(tag.getIntOr("memory",0),0,7);
         t.rfGain=Math.clamp(tag.getIntOr("rfGain",0),0,3);t.micGain=Math.clamp(tag.getIntOr("micGain",1),0,2);t.cwPitch=Math.clamp(tag.getIntOr("cwPitch",700),500,800);t.filterNarrow=tag.getBooleanOr("filterNarrow",false);t.tot=tag.getBooleanOr("tot",false);t.dwMode=Math.clamp(tag.getIntOr("dw_mode",1),0,3);t.noiseBlanker=tag.getBooleanOr("noiseBlanker",false);t.keyerMode=Math.clamp(tag.getIntOr("keyer_mode",0),0,3);for(int mi=0;mi<5;mi++)t.cwMacros[mi]=tag.getStringOr("cwMacro"+mi,t.cwMacros[mi]).substring(0,Math.min(60,tag.getStringOr("cwMacro"+mi,t.cwMacros[mi]).length()));
         t.emeDopplerAuto=tag.getBooleanOr("emeDopplerAuto",defaultEmeDopplerAuto);
         t.satDopplerAuto=tag.getBooleanOr("satDopplerAuto",defaultSatDopplerAuto);
-        t.satBaseRx=tag.getLongOr("satBaseRx",0);t.satBaseTx=tag.getLongOr("satBaseTx",0);t.satLastA=tag.getLongOr("satAutoA",0);t.satLastB=tag.getLongOr("satAutoB",0);
+        t.satBaseRx=tag.getLongOr("satBaseRx",0);t.satBaseTx=tag.getLongOr("satBaseTx",0);t.satLastA=tag.getLongOr("satAutoA",0);t.satLastB=tag.getLongOr("satAutoB",0);t.satFollowId=tag.getLongOr("satFollowId",0);
         t.grid=java.util.Objects.requireNonNullElse(Ft8Messages.locator(tag.getStringOr("Grid","")),"");
-        for(int i=0;i<8;i++){t.memories[i]=tag.getLongOr("mem"+i,0);t.memoryModes[i]=parse(tag.getStringOr("mod"+i,""),t.mode);}
-        if(!m.allowed(t.hz,t.mode)){t.hz=m.home();t.mode=m.initial();if(!m.allowed(t.hz,t.mode)) outer:for(Band b:RadioCatalog.bands)for(Mode x:Mode.values())if(m.allowed(b.home(),x)){t.hz=b.home();t.mode=x;break outer;}}
-        long b=tag.getLongOr("frequency_b",0);Mode bMode=parse(tag.getStringOr("mode_b",t.mode.name()),t.mode);t.tail=Math.clamp(tag.getIntOr("tail",0),0,4);
+        for(int i=0;i<8;i++){t.memories[i]=tag.getLongOr("mem"+i,0);t.memoryModes[i]=parseSaved(tag.getStringOr("mod"+i,""),t.mode);}
+        if(!m.allowed(t.hz,t.mode)){t.mode=m.initial();if(!m.allowed(t.hz,t.mode))t.hz=m.home();if(!m.allowed(t.hz,t.mode)) outer:for(Band b:RadioCatalog.bands)for(Mode x:Mode.values())if(m.allowed(b.home(),x)){t.hz=b.home();t.mode=x;break outer;}}
+        long b=tag.getLongOr("frequency_b",0);Mode bMode=parseSaved(tag.getStringOr("mode_b",t.mode.name()),t.mode);t.tail=Math.clamp(tag.getIntOr("tail",0),0,4);
         if(RadioCatalog.dual(m)&&m.allowed(b,bMode)){t.second=b;t.modeB=bMode;t.offsetB=Math.clamp(tag.getIntOr("offset_b",t.offset),-limit,limit);t.toneB=Math.clamp(tag.getIntOr("tone_b",t.tone),0,4541);t.powerB=Math.clamp(tag.getIntOr("power_b",t.power),0,m.powers().length-1);t.stepB=Math.clamp(tag.getIntOr("step_b",t.step),0,RadioCatalog.STEPS.length-1);t.squelchB=Math.clamp(tag.getIntOr("sql_b",t.squelch),0,9);t.tailB=Math.clamp(tag.getIntOr("tail_b",t.tail),0,4);}
         t.bSelected=t.hasB()&&tag.getBooleanOr("sel_b",false);
         if(m.id().equals("repeater")&&!tag.contains("frequency")){t.relay=true;t.offset=600000;}
@@ -63,13 +63,15 @@ final class Tuning {
         CompoundTag t=new CompoundTag();frequencyTag(t,"frequency",hz);t.putString("mode",mode.name());t.putInt("step",step);t.putInt("power",power);t.putInt("sql",squelch);t.putInt("offset",offset);t.putInt("tone",tone);t.putString("call",call);t.putString("Grid",grid);t.putBoolean("relay",relay);t.putInt("memory",memory);
         if(hasB()){frequencyTag(t,"frequency_b",second);t.putString("mode_b",modeB==null?mode.name():modeB.name());t.putInt("offset_b",offsetB);t.putInt("tone_b",toneB);t.putInt("power_b",powerB);t.putInt("step_b",stepB);t.putInt("sql_b",squelchB);t.putInt("tail_b",tailB);t.putBoolean("sel_b",bSelected);}
         t.putInt("tail",tail);
-        t.putInt("rfGain",rfGain);t.putInt("micGain",micGain);t.putInt("cwPitch",cwPitch);t.putBoolean("filterNarrow",filterNarrow);t.putBoolean("tot",tot);t.putBoolean("noiseBlanker",noiseBlanker);t.putInt("keyer_mode",keyerMode);for(int m=0;m<5;m++)t.putString("cwMacro"+m,cwMacros[m]);t.putInt("dw_mode",dwMode);t.putBoolean("emeDopplerAuto",emeDopplerAuto);t.putBoolean("satDopplerAuto",satDopplerAuto);if(satBaseRx>0){t.putLong("satBaseRx",satBaseRx);t.putLong("satBaseTx",satBaseTx);t.putLong("satAutoA",satLastA);t.putLong("satAutoB",satLastB);}
+        t.putInt("rfGain",rfGain);t.putInt("micGain",micGain);t.putInt("cwPitch",cwPitch);t.putBoolean("filterNarrow",filterNarrow);t.putBoolean("tot",tot);t.putBoolean("noiseBlanker",noiseBlanker);t.putInt("keyer_mode",keyerMode);for(int m=0;m<5;m++)t.putString("cwMacro"+m,cwMacros[m]);t.putInt("dw_mode",dwMode);t.putBoolean("emeDopplerAuto",emeDopplerAuto);t.putBoolean("satDopplerAuto",satDopplerAuto);if(satBaseRx>0){t.putLong("satBaseRx",satBaseRx);t.putLong("satBaseTx",satBaseTx);t.putLong("satAutoA",satLastA);t.putLong("satAutoB",satLastB);t.putLong("satFollowId",satFollowId);}
         for(int i=0;i<8;i++)if(memories[i]!=0){frequencyTag(t,"mem"+i,memories[i]);t.putString("mod"+i,memoryModes[i].name());}return t;
     }
     static void frequencyTag(CompoundTag tag,String key,long n){if(n<=Integer.MAX_VALUE&&n>=Integer.MIN_VALUE)tag.putInt(key,(int)n);else tag.putLong(key,n);}
     /** Transmit on the channel the operator is currently on; FM keeps the repeater shift. */
     long txHz(){long h=currentHz();return h+(currentMode().fm()?currentOffset():0);}
     static Mode parse(String s,Mode fallback){try{return Mode.valueOf(s);}catch(IllegalArgumentException e){return fallback;}}
+    /** Saved NBT modes that are retired (unimplemented carrier-only stubs) migrate to FM/NFM without losing frequency. */
+    static Mode parseSaved(String s,Mode fallback){Mode m=parse(s,fallback);return m.carrierOnly()?fallback:m;}
 
     // ---- dual watch ----
     boolean hasB(){return second>0&&modeB!=null;}
@@ -97,7 +99,7 @@ final class Tuning {
     void createB(){if(hasB())return;if(second==0)second=hz;if(modeB==null)modeB=mode;offsetB=offset;toneB=tone;powerB=power;stepB=step;squelchB=squelch;tailB=tail;}
     /** Select the watched channel; the first press of A/B creates the second channel. */
     void select(boolean b){if(b)createB();bSelected=b&&hasB();}
-    void clearSatelliteFollow(){satBaseRx=0;satBaseTx=0;satLastA=0;satLastB=0;}
+    void clearSatelliteFollow(){satBaseRx=0;satBaseTx=0;satLastA=0;satLastB=0;satFollowId=0;}
     /** Configure satellite split VFOs without touching the saved repeater offsets of unrelated memories. */
     void setSatelliteSplit(long rxHz,Mode rxMode,long txHz,Mode txMode,int tone){
         createB();

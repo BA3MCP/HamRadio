@@ -258,7 +258,7 @@ final class EmeAntennaSelfTest {
             check(Math.abs(single.hz - idleRx) < 2, "single-VFO radio returns to Doppler-compensated downlink after releasing PTT");
         }
 
-        // LOSEHU 132H dual-watch (RxMode) mechanism tests, matching misc.c / app.c / radio.c semantics.
+        // Four-mode dual-watch receive/transmit mechanism tests (idle hopping, lock, hold windows, DWR/XB/DW TX rules).
         // Mode 1 (DWR): idle alternates A/B every 100 ms; PTT while idle uses main VFO; receiving a channel then PTT responds on THAT channel.
         DualWatch dw = new DualWatch();
         long t0 = 1_000_000L;

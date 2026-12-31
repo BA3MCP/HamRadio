@@ -108,7 +108,7 @@ final class WireRoute {
         Device src=Device.at(l,q.pos);if(!usable(p,src,coax)||!src.serial.equals(q.origin)){cancel(p);AntennaPlacement.red(p,"起点不可用；未消耗线材。");return;}
         boolean srcSw=src.kind.equals("coax_selector"),dstSw=dst.kind.equals("coax_selector");
         boolean matched=coax?(src.radio()&&dst.antennaEndpoint()||src.antennaEndpoint()&&dst.radio()
-            ||src.radio()&&dstSw||dst.radio()&&srcSw||srcSw&&dst.antennaEndpoint()||dstSw&&src.antennaEndpoint()):Device.powerMatch(src,dst);
+            ||src.radio()&&dstSw||dst.radio()&&srcSw||srcSw&&dst.antennaEndpoint()||dstSw&&src.antennaEndpoint()||srcSw&&dstSw):Device.powerMatch(src,dst);
         if(src==dst||!matched){AntennaPlacement.red(p,"设备类型不匹配；未扣料。");return;}
         boolean previous=(coax?src.radioLinks():src.power).stream().anyMatch(x->x.serial().equals(dst.serial.toString()))
             ||(coax?dst.radioLinks():dst.power).stream().anyMatch(x->x.serial().equals(src.serial.toString()));
@@ -122,8 +122,20 @@ final class WireRoute {
         }
         int ps=0,pd=0; // port stored on src's Link / on dst's Link
         if(coax){
-            if(srcSw&&dstSw){AntennaPlacement.red(p,"两台切换器不能互连：请公共端接电台、输出端接天线。");return;}
-            if(srcSw||dstSw){
+            if(srcSw&&dstSw){
+                // Cascade: an upstream switch's free OUT channel feeds a downstream switch's free common IN port.
+                Device outSw=src,inSw=dst;int ch=-1;
+                Set<Integer> usedOut=new HashSet<>();for(var lnk:outSw.radioLinks())if(lnk.port()>=0)usedOut.add(lnk.port());
+                ch=firstFreeChannel(usedOut);
+                boolean okForward=ch>=0&&inSw.radioLinks().stream().noneMatch(lnk->lnk.port()<0);
+                if(!okForward){
+                    outSw=dst;inSw=src;usedOut=new HashSet<>();for(var lnk:outSw.radioLinks())if(lnk.port()>=0)usedOut.add(lnk.port());
+                    ch=firstFreeChannel(usedOut);
+                    boolean okReverse=ch>=0&&inSw.radioLinks().stream().noneMatch(lnk->lnk.port()<0);
+                    if(!okReverse){AntennaPlacement.red(p,"级联请接「上级切换器空闲 OUT ↔ 下级切换器空闲 IN」（每端 IN 限 1 线、OUT 限 1 线）；未扣料。");return;}
+                }
+                if(outSw==src){ps=ch;pd=-1;}else{ps=-1;pd=ch;}
+            }else if(srcSw||dstSw){
                 Device sw=srcSw?src:dst,other=srcSw?dst:src;
                 if(other.radio()){
                     if(sw.radioLinks().stream().anyMatch(lnk->lnk.port()<0)){AntennaPlacement.red(p,"切换器公共端 IN 已连接电台（最多 1 台）；请先潜行断开。");return;}
@@ -153,7 +165,7 @@ final class WireRoute {
         attach(src,dst,len,ps,coax);attach(dst,src,len,pd,coax);cancel(p);
         if(!p.hasInfiniteMaterials()){if(remain.signum()==0)reel.shrink(1);else GearItems.Reel.length(reel,remain);}
         String portName="";
-        if(coax){if(srcSw)portName="  IN→OUT "+("ABCD".charAt(pd>=0&&pd<4?pd:0));else if(dstSw)portName="  IN→OUT "+("ABCD".charAt(ps>=0&&ps<4?ps:0));else{Device rr=src.radio()?src:dst;int pp=src.radio()?ps:pd;if(pp>=0&&pp<RadioPorts.ports(rr.kind).size())portName="  "+RadioPorts.ports(rr.kind).get(pp).label();}}
+        if(coax){if(srcSw&&dstSw)portName="  级联 OUT→IN";else if(srcSw)portName="  IN→OUT "+("ABCD".charAt(pd>=0&&pd<4?pd:0));else if(dstSw)portName="  IN→OUT "+("ABCD".charAt(ps>=0&&ps<4?ps:0));else{Device rr=src.radio()?src:dst;int pp=src.radio()?ps:pd;if(pp>=0&&pp<RadioPorts.ports(rr.kind).size())portName="  "+RadioPorts.ports(rr.kind).get(pp).label();}}
         Device.message(p,"已连接 "+len+" 米"+portName+"。");
     }
     static int firstFreeChannel(Collection<Integer> used){for(int i=0;i<4;i++)if(!used.contains(i))return i;return -1;}

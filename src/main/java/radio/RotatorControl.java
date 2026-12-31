@@ -29,7 +29,7 @@ final class RotatorControl {
     void load(CompoundTag t){actual=new Aim(RotatorGeometry.wrap(t.getDoubleOr("az",0)),Math.clamp(t.getDoubleOr("el",0),RotatorGeometry.MIN,RotatorGeometry.MAX));target=actual;moonPreaim=t.getBooleanOr("moon_preaim",true);moonOffAz=Math.clamp(t.getDoubleOr("moon_off_az",0),-45,45);moonOffEl=Math.clamp(t.getDoubleOr("moon_off_el",0),-30,30);}
     static Vec3 at(Device d){return Vec3.atBottomCenterOf(d.getBlockPos()).add(0,RotatorGeometry.pivot(d.kind,d.antennaHz,d.rotator!=null?d.rotator.actual:null),0);}
     static Vec3 axis(Aim a){var q=a.axis();return new Vec3(q.x(),q.y(),q.z());}
-    static Device station(ServerLevel l,Device d){for(Device x:d.rfNeighborsThroughSwitch(l)){if(x!=null&&x.radio()&&!x.kind.equals("repeater"))return x;}return null;}
+    static Device station(ServerLevel l,Device d){for(Device x:d.controlNeighborsThroughSwitch(l)){if(x!=null&&x.radio()&&!x.kind.equals("repeater"))return x;}return null;}
     static BlockPos obstruction(Device d,ServerLevel l,long hz,Aim a,ServerPlayer p){
         DeviceBlock b=(DeviceBlock)d.getBlockState().getBlock();var root=d.getBlockPos();
         for(var c:RotatorGeometry.cells(d.kind,hz,a)){BlockPos q=AntennaPlacement.pos(root,c);if(AntennaPlacement.solid(l,q,root,b)||AntennaPlacement.disallowed(l,p,q))return q;}
@@ -123,7 +123,7 @@ final class RotatorControl {
     }
     static List<Device> connected(ServerLevel l,Device station,ServerPlayer p){
         if(station==null||station.kind.equals("repeater"))return List.of();
-        return station.rfNeighborsThroughSwitch(l).stream().filter(x->x!=null&&x.rotator!=null&&x.access(p)).distinct().toList();
+        return station.controlNeighborsThroughSwitch(l).stream().filter(x->x!=null&&x.rotator!=null&&x.access(p)).distinct().toList();
     }
     static boolean command(ServerPlayer p,RadioServer.Endpoint endpoint,Packets.Control c){
         if(!c.op().startsWith("rot_"))return false;
@@ -175,7 +175,10 @@ final class RotatorControl {
         var list=connected(p.level(),radio,p);out.put("rotList",list.stream().map(d->d.serial.toString()).toList());
         if(list.isEmpty())return;
         Device d=list.stream().filter(x->x.serial.toString().equals(s.rotator)).findFirst().orElse(list.getFirst());s.rotator=d.serial.toString();var r=d.rotator;
-        out.put("rotId",s.rotator);out.put("rotPos",d.getBlockPos().toShortString());out.put("rotMode",r.mode.name());out.put("rotStatus",d.burnt?"已烧毁":!d.enabled?"已关闭":!radio.available(p.level(),1)?"电台无供电":r.status);out.put("rotBand",RotatorGeometry.hf(d.antennaHz)?"HF  "+d.band:AntennaPlacement.groupLabel(AntennaPlacement.band(d.band)));out.put("rotAz",r.actual.az());out.put("rotEl",r.actual.el());out.put("rotWantAz",r.target.az());out.put("rotWantEl",r.target.el());out.put("rotActive",r.satellite);
+        boolean rfConducted=radio.rfNeighborsThroughSwitch(p.level()).contains(d);
+        String baseStatus=d.burnt?"已烧毁":!d.enabled?"已关闭":!radio.available(p.level(),1)?"电台无供电":r.status;
+        String statusText=baseStatus+((r.mode==Mode.SATELLITE||r.mode==Mode.MOON||r.mode==Mode.SKY||r.mode==Mode.GROUND)&&!rfConducted&&d.enabled&&!d.burnt?"（开关未导通射频）":"");
+        out.put("rotRfConducted",rfConducted);out.put("rotId",s.rotator);out.put("rotPos",d.getBlockPos().toShortString());out.put("rotMode",r.mode.name());out.put("rotStatus",statusText);out.put("rotBand",RotatorGeometry.hf(d.antennaHz)?"HF  "+d.band:AntennaPlacement.groupLabel(AntennaPlacement.band(d.band)));out.put("rotAz",r.actual.az());out.put("rotEl",r.actual.el());out.put("rotWantAz",r.target.az());out.put("rotWantEl",r.target.el());out.put("rotActive",r.satellite);
         out.put("moonPreaim",r.moonPreaim);out.put("moonOffAz",r.moonOffAz);out.put("moonOffEl",r.moonOffEl);
         out.put("rotPolarSwitchable",YagiDesign.isKind(d.kind));out.put("rotPolarLabel",YagiDesign.polarLabel(d.polarMode));out.put("rotPolarMode",d.polarMode);
         if(r.destination!=null)out.put("rotDestination",r.destination.toShortString());

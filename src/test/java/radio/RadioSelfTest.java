@@ -292,6 +292,7 @@ public final class RadioSelfTest {
         require(RadioCatalog.BY_ID.get("ic_7300").allowed(10_147_600,RadioCatalog.Mode.APRS)&&!RadioCatalog.BY_ID.get("ic_7300").allowed(14_200_000,RadioCatalog.Mode.APRS),"HF APRS data mode is confined to the assigned channel");
         AudioSelfTest.run();
         EnergySelfTest.run();
+        Hotfix352SelfTest.run();
         System.out.println("Ham Radio logic checks passed");
     }
 }

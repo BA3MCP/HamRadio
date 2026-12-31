@@ -119,8 +119,7 @@ public final class HamClient implements ClientModInitializer {
         radio.RadioCatalog.Mode pm=panel!=null&&panel.radio()?safeMode(panel.str("mode")):null;
         AUDIO.tap.setSynth(specOpen&&panel.bool("keyed")&&(pm==radio.RadioCatalog.Mode.FT8||pm==radio.RadioCatalog.Mode.APRS),pm,false);
         if(listening!=listen||listening&&ticks%12==0){send("audio_listen",listening?"on":"off");if(!listening)AUDIO.stop();listen=listening;}
-        boolean carrier=panel!=null&&panel.carrierOnly();
-        if(panel!=null&&panel.canKey())ptt=(carrier||microphone&&panel.isVoiceMode())&&key(mc,PTT);
+        if(panel!=null&&panel.canKey())ptt=(microphone&&panel.isVoiceMode())&&key(mc,PTT);
         if(held)ptt=microphone&&key(mc,PTT);
         boolean canSstv=panel!=null&&panel.sstvTxReady();
         // Only auto-cancel on signal loss while the radio panel is open; closing the panel keeps SSTV sending.
@@ -142,9 +141,9 @@ public final class HamClient implements ClientModInitializer {
         boolean keyed=ptt||sstv||cw;
         if(keyed){if(!wasHeld||wasMorse!=cw||ticks%4==0)send(cw?"cw":"ptt",cw?"stream":!wasHeld?"":"hold");}
         else if(wasHeld)send("release","");
-        AUDIO.capture(ptt&&!carrier&&!sstv&&!cw&&!CwKeyer.textActive());
+        AUDIO.capture(ptt&&!sstv&&!cw&&!CwKeyer.textActive());
         int count=++cadence%2==0?2:3;
-        if(keyed&&!carrier&&ClientPlayNetworking.canSend(Packets.Voice.TYPE))for(int i=0;i<(sstv||cw?count:5);i++){
+        if(keyed&&ClientPlayNetworking.canSend(Packets.Voice.TYPE))for(int i=0;i<(sstv||cw?count:5);i++){
             byte[] b=sstv?SstvClient.poll():cw?(i==0?cwFrame:CwKeyer.poll()):AUDIO.poll();
             if(b==null){if(cw&&i==0)continue;break;}
             if(sstv&&AUDIO.monitor)AUDIO.monitorFrame(b);

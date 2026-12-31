@@ -1,7 +1,6 @@
 package radio;
 
 import com.google.gson.Gson;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
@@ -51,6 +50,8 @@ final class RadioServer {
         long satCompOffsetHz;
         long lastAudioStateKey=Long.MIN_VALUE;
         Boolean dwRestoreMain;
+        boolean satTxActive, pttPrepared;
+        long qsoLastQuery=-100, qsoLastExport=-1000;
         long qsoLastAt, qsoEmeLastAt;
         String qsoLastPeer;
         double signal=-160,snr=-60;
@@ -94,16 +95,7 @@ final class RadioServer {
             var b=RadioCatalog.band(hz);Device.Link best=null,bestHead=null;Device bestAnt=null;long bestMetres=0;int priority=-1;
             for(var x:device.radioLinks()){
                 Device ant=Device.peer(level(),x);
-                if(ant!=null&&ant.kind.equals("coax_selector")){
-                    if(!ant.enabled||ant.burnt||!RadioPorts.accepts(device.kind,x.port(),b,tx))continue;
-                    Device.Link outLink=null;for(var ol:ant.radioLinks())if(ol.port()==ant.switchCh){outLink=ol;break;}
-                    Device target=outLink!=null?Device.peer(level(),outLink):null;
-                    if(target==null||!target.antennaEndpoint()||target.burnt||!target.enabled||target.antenna()&&!target.antennaClear||!target.acceptsBand(b))continue;
-                    long metres=x.length()+outLink.length()+switchExtraMetres(hz);
-                    int rank=target.rotator==null?0:(target.rotator.mode==RotatorControl.Mode.SATELLITE||target.rotator.mode==RotatorControl.Mode.MOON)?3:target.serial.toString().equals(session.rotator)?2:1;
-                    if(rank>priority){best=x;priority=rank;bestAnt=target;bestMetres=metres;bestHead=x;}
-                    continue;
-                }
+                if(ant!=null&&ant.kind.equals("coax_selector"))continue; // handled via SwitchTopology paths below
                 if(ant==null){
                     var rot=TowerB2Bridge.rotatorForLink(level(),x);
                     if(rot==null)continue;
@@ -115,7 +107,15 @@ final class RadioServer {
                 if(!ant.antennaEndpoint()||ant.burnt||!ant.enabled||ant.antenna()&&!ant.antennaClear||!ant.acceptsBand(b))continue;
                 if(!RadioPorts.accepts(device.kind,x.port(),b,tx))continue;
                 int rank=ant.rotator==null?0:(ant.rotator.mode==RotatorControl.Mode.SATELLITE||ant.rotator.mode==RotatorControl.Mode.MOON)?3:ant.serial.toString().equals(session.rotator)?2:1;
-                if(rank>priority){best=x;priority=rank;bestAnt=ant;bestMetres=x.length();bestHead=x;}
+                if(rank>priority||rank==priority&&x.length()<bestMetres){best=x;priority=rank;bestAnt=ant;bestMetres=x.length();bestHead=x;}
+            }
+            for(var sp:device.coaxSwitchPaths(level())){
+                Device target=sp.antenna();
+                if(target==null||!target.antennaEndpoint()||target.burnt||!target.enabled||target.antenna()&&!target.antennaClear||!target.acceptsBand(b))continue;
+                if(!RadioPorts.accepts(device.kind,sp.headLink().port(),b,tx))continue;
+                long metres=sp.metres()+sp.switches()*switchExtraMetres(hz);
+                int rank=target.rotator==null?0:(target.rotator.mode==RotatorControl.Mode.SATELLITE||target.rotator.mode==RotatorControl.Mode.MOON)?3:target.serial.toString().equals(session.rotator)?2:1;
+                if(rank>priority||rank==priority&&metres<bestMetres){best=sp.headLink();priority=rank;bestAnt=target;bestMetres=metres;bestHead=sp.headLink();}
             }
             return new RfRoute(bestAnt,bestMetres,bestHead!=null?bestHead:best);
         }
@@ -374,7 +374,6 @@ final class RadioServer {
         boolean autoReplyEnabled(){return !Boolean.FALSE.equals(ft8AutoReply);}
     }
     static void config(){
-        radio.propagation.LiveSpaceWeather.ensure();
         Path p=noiseConfig();Gson g=new GsonBuilder().setPrettyPrinting().create();
         try {if(!Files.exists(p)){Files.createDirectories(p.getParent());Files.writeString(p,g.toJson(new Config(25,RadioCatalog.DEFAULT_BANDS,true,null,null,null,true,true,false,ReceiverNoise.DEFAULT,true,true,false,180.0,true,true,2.0,20.0,true)));return;}
             Config c=g.fromJson(Files.readString(p),Config.class);if(c!=null&&Double.isFinite(c.distanceScale)&&c.distanceScale>=1&&c.distanceScale<=10000)RadioCatalog.distanceScale=c.distanceScale;
@@ -430,9 +429,10 @@ final class RadioServer {
         ServerPlayNetworking.registerGlobalReceiver(Packets.Control.TYPE,(pl,ctx)->control(ctx.player(),pl));
         ServerPlayNetworking.registerGlobalReceiver(Packets.TailImport.TYPE,(pl,ctx)->TailAudio.accept(ctx.player(),pl.pcm()));
         ServerPlayNetworking.registerGlobalReceiver(Packets.Voice.TYPE,(pl,ctx)->voice(ctx.player(),pl.data()));
-        ServerLifecycleEvents.SERVER_STARTED.register(s->{SatelliteService.start();qsoInit(s);});
-        ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->{SatelliteService.disconnect(handler.getPlayer().getUUID());WaveView.disconnect(handler.getPlayer().getUUID());WireRoute.cancel(handler.getPlayer());TailAudio.disconnect(handler.getPlayer().getUUID());sessions.remove(handler.getPlayer().getUUID());AntennaPlacement.DRAFTS.remove(handler.getPlayer().getUUID());});
-        ServerLifecycleEvents.SERVER_STOPPED.register(s->{SatelliteService.stop();WaveView.clear();WireRoute.clear();TailAudio.clear();AprsChannel.clear();sessions.clear();NOISE_AREAS.clear();COUPLING.clear();Device.LOADED.clear();AntennaPlacement.DRAFTS.clear();EmeLink.clear();RELAY_MEMO.clear();ROUTE_MEMO.clear();DW_STATES.clear();qsoShutdown();});
+        ServerLifecycleEvents.SERVER_STARTED.register(s->{radio.propagation.LiveSpaceWeather.serverStarted();SatelliteService.start();qsoInit(s);});
+        ServerLifecycleEvents.SERVER_STOPPING.register(s->{for(ServerPlayer p:List.copyOf(s.getPlayerList().getPlayers()))closeSession(p,false,true);sessions.clear();radio.propagation.LiveSpaceWeather.serverStopping();});
+        ServerPlayConnectionEvents.DISCONNECT.register((handler,server)->{closeSession(handler.getPlayer(),false,true);SatelliteService.disconnect(handler.getPlayer().getUUID());WaveView.disconnect(handler.getPlayer().getUUID());WireRoute.cancel(handler.getPlayer());TailAudio.disconnect(handler.getPlayer().getUUID());AntennaPlacement.DRAFTS.remove(handler.getPlayer().getUUID());});
+        ServerLifecycleEvents.SERVER_STOPPED.register(s->{radio.propagation.LiveSpaceWeather.serverStopping();SatelliteService.stop();WaveView.clear();WireRoute.clear();TailAudio.clear();AprsChannel.clear();sessions.clear();NOISE_AREAS.clear();COUPLING.clear();Device.LOADED.clear();AntennaPlacement.DRAFTS.clear();EmeLink.clear();RELAY_MEMO.clear();ROUTE_MEMO.clear();DW_STATES.clear();qsoShutdown();});
         WebBridge.init();
         ServerTickEvents.END_SERVER_TICK.register(RadioServer::tick);
     }
@@ -460,15 +460,15 @@ final class RadioServer {
     }
     static void openHeld(ServerPlayer p,InteractionHand h){
         if(p.isSpectator())return;
-        ItemStack s=p.getItemInHand(h); Session q=new Session(Origin.HAND,h,null,p.level(),GearItems.serial(s));Ft8Preferences.restore(p,q);sessions.put(p.getUUID(),q);send(p,q,"open");
+        ItemStack s=p.getItemInHand(h); Session q=new Session(Origin.HAND,h,null,p.level(),GearItems.serial(s));Ft8Preferences.restore(p,q);putSession(p,q);send(p,q,"open");
     }
     static void openMic(ServerPlayer p,InteractionHand h){
         if(p.isSpectator())return;
         var a=nearest(p);if(a==null){Device.message(p,"10 米内没有可访问、通电的基地台。");return;}
-        Session q=new Session(Origin.MIC,h,null,p.level(),a.serial);Ft8Preferences.restore(p,q);sessions.put(p.getUUID(),q);send(p,q,"open");
+        Session q=new Session(Origin.MIC,h,null,p.level(),a.serial);Ft8Preferences.restore(p,q);putSession(p,q);send(p,q,"open");
     }
     static void openBlock(ServerPlayer p,Device d){
-        Session q=new Session(Origin.BLOCK,null,d.getBlockPos(),p.level(),d.serial);Ft8Preferences.restore(p,q);sessions.put(p.getUUID(),q);send(p,q,"open");
+        Session q=new Session(Origin.BLOCK,null,d.getBlockPos(),p.level(),d.serial);Ft8Preferences.restore(p,q);putSession(p,q);send(p,q,"open");
     }
     static Device nearest(ServerPlayer p){return Device.loaded(p.level()).stream().filter(d->d.radio()&&RadioPhysics.micInRange(d.distance2(p))&&d.access(p)&&d.available(p.level(),1)).min(Comparator.comparingDouble(d->d.distance2(p))).orElse(null);}
     static Device device(ServerPlayer p,Session s){
@@ -513,7 +513,7 @@ final class RadioServer {
                 String inInfo="公共端 IN 未接电台";boolean inOk=false;
                 for(var lnk:d.radioLinks()){
                     Device peer=Device.peer(p.level(),lnk);
-                    if(lnk.port()<0){if(peer!=null&&peer.radio()){inOk=true;inInfo="IN 已连接 "+peer.getBlockState().getBlock().getName().getString()+"（"+lnk.length()+" m）";}}
+                    if(lnk.port()<0){if(peer!=null&&peer.radio()){inOk=true;inInfo="IN 已连接 "+peer.getBlockState().getBlock().getName().getString()+"（"+lnk.length()+" m）";}else if(peer!=null&&peer.kind.equals("coax_selector")){inOk=true;inInfo="IN 已级联上级切换器（"+lnk.length()+" m）";}}
                     else if(lnk.port()>=0&&lnk.port()<4){
                         int ch=lnk.port();String desc=peer!=null?"已接 "+peer.getBlockState().getBlock().getName().getString()+(peer.band!=null&&!peer.band.isEmpty()?"（"+peer.band+"）":"")+" · "+lnk.length()+" m":"线缆对端未加载";
                         slotLines[ch]=(d.switchCh==ch?"▶ ":"")+("ABCD".charAt(ch))+"："+desc;
@@ -556,45 +556,63 @@ final class RadioServer {
             x.put("faradayDeg",EmeLink.faradayRotationDeg(gt,p.position(),p.position().add(mp.scale(200)),mhz));
         }
         RotatorControl.panel(p,d,s,x);
-        ServerPlayNetworking.send(p,new Packets.State(op,JSON.toJson(x)));
+        String json=JSON.toJson(x);
+        if(json.length()>Packets.STATE_JSON_MAX-384){x.remove("signals");x.remove("rotPass");x.put("log",List.of("状态负载过大，已省略部分频谱/过境列表"));json=JSON.toJson(x);}
+        if(json.length()<=Packets.STATE_JSON_MAX)ServerPlayNetworking.send(p,new Packets.State(op,json));
     }
     static void control(ServerPlayer p,Packets.Control c){
         if(c.op().equals("sat_doppler_panel")){
             ItemStack stack=p.getMainHandItem();
             if(stack.getItem() instanceof GearItems.Handheld hm){
                 Tuning ht=Tuning.read(GearItems.data(stack),hm.model);
-                ht.satDopplerAuto=!ht.satDopplerAuto;ht.clearSatelliteFollow();
-                GearItems.update(stack,tag->{CompoundTag cfg=ht.tag();for(String k:cfg.keySet())tag.put(k,cfg.get(k));});
+                boolean turnOn=!ht.satDopplerAuto;
+                if(!turnOn){
+                    Session sess=sessions.get(p.getUUID());
+                    if(sess!=null&&sess.satTxActive)stopTransmission(p,sess,true);
+                    ht=Tuning.read(GearItems.data(stack),hm.model);ht.satDopplerAuto=false;
+                    SatelliteService.clearAutoFollow(ht,hm.model,SatelliteService.byId(SatelliteService.selected.getOrDefault(p.getUUID(),0)));
+                }else{ht.satDopplerAuto=true;ht.clearSatelliteFollow();}
+                final Tuning saved=ht;
+                GearItems.update(stack,tag->{CompoundTag cfg=saved.tag();for(String k:cfg.keySet())tag.put(k,cfg.get(k));});
                 RadioDisplay.handheld(stack,hm.model.id(),ht).apply(stack,GearItems.ant(stack));
-                if(ht.satDopplerAuto){int sid=SatelliteService.selected.getOrDefault(p.getUUID(),0);if(sid!=0)SatelliteService.satelliteAutoTuneNow(p,sid);}
+                if(turnOn){int sid=SatelliteService.selected.getOrDefault(p.getUUID(),0);if(sid!=0)SatelliteService.satelliteAutoTuneNow(p,sid);}
             }
             SatelliteService.send(p,"personal");return;
         }
-        if(c.op().equals("qso_sync")){qsoSend(p,null);return;}
-        if(c.op().equals("qso_export")){Path f=qsoExport(p);String msg=f!=null?"已导出 CSV："+f.toAbsolutePath():"导出失败：无法写入存档目录";Device.message(p,msg);qsoSend(p,msg);return;}
         if(c.op().equals("cancel_preview")){AntennaPlacement.cancel(p);return;}
         if(SatelliteService.control(p,c))return;
-        
-        Session s=sessions.get(p.getUUID());if(s==null&&(c.op().equals("ptt")||c.op().equals("audio_listen"))){s=mobile(p);if(s!=null)sessions.put(p.getUUID(),s);}if(s==null)return;
+
+        boolean recreate=c.op().equals("ptt")||c.op().equals("cw")||c.op().equals("audio_listen")||c.op().equals("cw_hold")||c.op().equals("sstv_hold");
+        Session s=sessions.get(p.getUUID());if(s==null&&recreate){s=mobile(p);if(s!=null)putSession(p,s);}if(s==null)return;
+        long cmdNow=p.level().getGameTime();
+        if(c.op().equals("qso_sync")){
+            if(cmdNow!=s.qsoLastQuery){s.qsoLastQuery=cmdNow;int pg=0,rows=12;try{String[] q=c.arg().split(",");if(q.length>=1&&!q[0].isBlank())pg=Integer.parseInt(q[0].trim());if(q.length>=2&&!q[1].isBlank())rows=Integer.parseInt(q[1].trim());}catch(NumberFormatException ignored){}qsoSend(p,null,pg,rows);}
+            return;
+        }
+        if(c.op().equals("qso_export")){
+            if(cmdNow-s.qsoLastExport<100){Device.message(p,"导出请求过于频繁，请稍后再试");return;}
+            s.qsoLastExport=cmdNow;
+            Path f=qsoExport(p);String msg=f!=null?"已导出 CSV："+f.toAbsolutePath():"导出失败：无法写入存档目录";Device.message(p,msg);qsoSend(p,msg);return;
+        }
         if(c.op().equals("audio_listen")){
             s.audioListen=c.arg().equals("on");if(s.audioListen&&s.background)s.heartbeat=p.level().getGameTime();
-            if(s.background&&!s.audioListen&&s.txUntil==0)sessions.remove(p.getUUID());return;
+            if(s.background&&!s.audioListen&&s.txUntil==0)closeSession(p,false,false);return;
         }
         if(c.op().equals("sstv_hold")){
             s.sstvHold=c.arg().equals("on");
             if(s.sstvHold){s.background=true;s.audioListen=false;s.heartbeat=p.level().getGameTime();}
-            if(s.background&&!s.audioListen&&!s.sstvHold&&s.txUntil==0)sessions.remove(p.getUUID());
+            if(s.background&&!s.audioListen&&!s.sstvHold&&s.txUntil==0)closeSession(p,false,false);
             return;
         }
         if(c.op().equals("heartbeat")){s.heartbeat=p.level().getGameTime();boolean want=c.arg().equals("1");if(want&&!s.wantSpectrum){s.wantSpectrum=true;if(!s.background)send(p,s,"update");}else s.wantSpectrum=want;return;}
-        if(c.op().equals("close")){Endpoint old=endpoint(p,s);if(old!=null)finishAudio(old);sessions.remove(p.getUUID());return;}
+        if(c.op().equals("close")){closeSession(p,false,true);return;}
         if(c.op().equals("cw_hold")){
             s.cwHold=c.arg().equals("on");
             if(s.cwHold){s.background=true;s.audioListen=false;s.heartbeat=p.level().getGameTime();}
-            if(!s.cwHold){s.txUntil=0;s.cw=false;if(s.background&&!s.audioListen)sessions.remove(p.getUUID());}
+            else{stopTransmission(p,s,true);if(s.background&&!s.audioListen)closeSession(p,false,false);}
             return;
         }
-        if(c.op().equals("release")){Endpoint e=endpoint(p,s);if(e!=null)finishAudio(e);s.txUntil=0;s.cw=false;s.sstvHold=false;s.cwHold=false;if(s.background&&!s.audioListen)sessions.remove(p.getUUID());return;}
+        if(c.op().equals("release")){stopTransmission(p,s,true);s.cwHold=false;if(s.background&&!s.audioListen)closeSession(p,false,false);return;}
         long now=p.level().getGameTime();if(now!=s.lastControl){s.lastControl=now;s.controls=0;}if(++s.controls>7)return;
         Endpoint e=endpoint(p,s);Device d=e==null?device(p,s):e.device;
         if(e==null&&d==null)return;
@@ -611,7 +629,7 @@ final class RadioServer {
                         for(ServerPlayer pl:p.level().getServer().getPlayerList().getPlayers()){
                             var ss=sessions.get(pl.getUUID());if(ss==null||ss.txUntil<=p.level().getGameTime())continue;
                             Endpoint pe=endpoint(pl,ss);if(pe==null||pe.device==null)continue;
-                            boolean through=pe.device.radioLinks().stream().anyMatch(lnk->lnk.serial().equals(d.serial.toString()));
+                            boolean through=pe.device.controlNeighborsThroughSwitch(p.level()).contains(d);
                             if(through){ss.paHeat=Math.min(1.2,ss.paHeat+0.12);ss.log("带载切换同轴开关：驻波冲击功放发热");Device.message(pl,"发射中切换同轴开关！负载反射冲击功放，PA 发热上升。");if(pl!=p)Device.message(p,"已对正在发射的线路执行带载切换（PA 发热冲击）。");}
                         }
                         d.switchCh=ch;d.setChanged();d.sync();
@@ -639,7 +657,7 @@ final class RadioServer {
             }
             send(p,s,"update");return;
         }
-        if(RotatorControl.command(p,e,c)){if(c.op().equals("rot_track")&&e!=null&&e.device!=null){for(Device ad:e.device.rfNeighborsThroughSwitch(p.level())){if(ad!=null&&ad.rotator!=null&&ad.rotator.mode==RotatorControl.Mode.SATELLITE)SatelliteService.tuneRadioToRotatorSatellite(e.device,ad.rotator.satellite);}}send(p,s,"state");return;}
+        if(RotatorControl.command(p,e,c)){if(c.op().equals("rot_track")&&e!=null&&e.device!=null){for(Device ad:e.device.rfNeighborsThroughSwitch(p.level())){if(ad!=null&&ad.rotator!=null&&ad.rotator.mode==RotatorControl.Mode.SATELLITE)SatelliteService.tuneRadioToRotatorSatellite(e.device,ad.rotator.satellite);}}send(p,s,"update");return;}
         if(e!=null&&e.model.id().equals("repeater")&&!Set.of("band","frequency","downlink","tone","power","tot").contains(c.op()))return;
         if(s.background&&!c.op().equals("ptt")&&!c.op().equals("cw")&&!c.op().equals("sstv_hold")&&!c.op().equals("cw_hold"))return;
         if(d!=null&&(d.burnt||!p.level().mayInteract(p,d.getBlockPos())))return;
@@ -656,6 +674,7 @@ final class RadioServer {
             if(e!=null&&RadioCatalog.dual(e.model)){
                 Tuning t=e.t;if(!t.hasB())t.createB();
                 t.dwMode=(t.dwMode+1)%4;dwFor(e).resetPhase(t.dwMode,t.bSelected,p.level().getGameTime()*50);
+                if(satelliteAutoOwnsRx(e))s.log("卫星自动选频期间双守暂停；关闭自动选频后双守恢复工作");
                 e.save();
             }
             send(p,s,"update");return;
@@ -700,6 +719,7 @@ final class RadioServer {
         }
         if(c.op().equals("ab")){
             if(e==null||!RadioCatalog.dual(e.model))return;
+            if(satelliteAutoOwnsRx(e)){s.log("卫星自动选频开启中：固定 A 收 / B 发（关闭自动补偿后可手动选 VFO）");send(p,s,"update");return;}
             e.t.toggleSide();e.save();s.pending=null;s.tuneUntil=0;s.tuneState="";
             send(p,s,"update");return;
         }
@@ -714,7 +734,7 @@ final class RadioServer {
             switch(c.op()){
                 case "rf_gain"->t.rfGain=(t.rfGain+1)%4;
                 case "eme_doppler"->t.emeDopplerAuto=!t.emeDopplerAuto;
-                case "sat_doppler"->{t.satDopplerAuto=!t.satDopplerAuto;t.clearSatelliteFollow();}
+                case "sat_doppler"->{t.satDopplerAuto=!t.satDopplerAuto;if(t.satDopplerAuto)t.clearSatelliteFollow();else{SatelliteService.disableAutoDoppler(e);s.satTxActive=false;}}
                 case "noise_nb"->t.noiseBlanker=!t.noiseBlanker;
                 case "keyer_mode"->t.keyerMode=(t.keyerMode+1)%4;
                 case "filter_bw"->t.filterNarrow=!t.filterNarrow;
@@ -725,12 +745,17 @@ final class RadioServer {
             e.save();send(p,s,"update");return;
         }
         boolean valid=true;String a=c.arg();
+        if(e!=null&&(c.op().equals("ptt")||c.op().equals("cw"))){
+            handlePtt(e,s,now,c.op().equals("cw"),a);
+            if(!s.background&&!a.equals("hold")&&!a.equals("stream"))send(p,s,"update");
+            return;
+        }
         try{
             if(c.op().equals("shared")&&d!=null&&d.owns(p)){d.shared=!d.shared;d.setChanged();}
             else if(c.op().equals("toggle")&&d!=null){d.enabled=!d.enabled;if(d.radio())d.refreshDisplay(p.level());d.sync();}
             else if(e==null){valid=d.antennaEndpoint()&&c.op().equals("band")&&RadioCatalog.bands.stream().anyMatch(b->b.name().equals(a)&&d.canRetune(b));if(valid){if(d.antenna())valid=d.applyAntenna(p,a,d.facing());else{d.band=a;d.sync();}}}
             else {
-                Tuning t=e.t;Model m=e.model;if(c.op().equals("ptt")||c.op().equals("cw"))SatelliteService.prepareTransmit(e);applyDualWatchTx(e);long previousTx=t.txHz();Mode previousMode=t.currentMode();
+                Tuning t=e.t;Model m=e.model;long previousTx=t.txHz();Mode previousMode=t.currentMode();
                 boolean onB=t.bSelected&&t.hasB();
                 if(onB)t.enterB();
                 try{
@@ -757,7 +782,7 @@ final class RadioServer {
                     case "recall"->{long h=t.memories[t.memory];valid=h>0&&m.allowed(h,t.memoryModes[t.memory]);if(valid){t.hz=h;t.mode=t.memoryModes[t.memory];}}
                     case "relay"->{valid=e.device!=null&&(t.mode==Mode.APRS||(m.id().equals("ic_2730a")||m.id().equals("ft_991a")||m.id().equals("ic_9700"))&&t.mode.fm()&&t.offset!=0);if(valid)t.relay=!t.relay;}
                     case "antenna"->valid=e.device==null&&antenna(p,e.stack,a);
-                    case "ptt","cw"->{if(t.mode!=Mode.APRS&&start(e,now,c.op().equals("cw"))){s.streamCw=s.cw&&a.equals("stream");s.heartbeat=now;if(!a.equals("hold")&&!a.equals("stream"))s.log("发射 "+t.mode+"  "+t.txHz()+" Hz");}else valid=false;}
+                    case "ptt","cw"->{return;}
                     case "aprs_wide"->{if(t.mode==Mode.APRS)s.aprsWide=!s.aprsWide;else valid=false;}
                     case "text"->{if(t.mode==Mode.FT8)valid=queueFt8(e,now,a,false);
                         else if(t.mode==Mode.APRS)AprsChannel.submit(e,a,now);
@@ -768,7 +793,7 @@ final class RadioServer {
                 if(s.pending!=null&&!s.pending.matches(t)){s.pending=null;s.ft8State="已过期：频率或模式已变";}
                 if(t.currentMode()!=previousMode||Math.abs(t.txHz()-previousTx)>50)s.clearExchange();
                 if(t.txHz()!=previousTx||t.currentMode()!=previousMode){s.tuneUntil=0;s.tuneState="";}
-                if(valid&& !Set.of("ptt","cw","text","antenna","aprs_wide").contains(c.op())){s.txUntil=0;
+                if(valid&& !Set.of("ptt","cw","text","antenna","aprs_wide").contains(c.op())){if(s.txUntil>0)stopTransmission(p,s,true);s.txUntil=0;
                     if(d!=null&&d.tuneFrequency>0&&!e.tuneMemory())d.clearMatch();e.save();}
             }
         }catch(IllegalArgumentException ex){valid=false;}
@@ -847,7 +872,7 @@ final class RadioServer {
     static boolean onAir(Endpoint e){return e.session.txUntil>e.level().getGameTime()&&e.permittedTx();}
     static long txCost(Endpoint e){return RadioPhysics.txEnergy(e.model.watts(e.t.txHz(),e.t.currentMode(),e.t.currentPower()),e.device==null);}
     static boolean chargeTx(Endpoint e,long now){
-        if(now>=e.session.chargedTick){if(!e.consume(txCost(e))){finishAudio(e);e.session.txUntil=0;if(!e.session.background){e.session.log("发射中断：FE 不足");send(e.player,e.session,"update");}return false;}e.session.chargedTick=now+20;}return true;
+        if(now>=e.session.chargedTick){if(!e.consume(txCost(e))){stopTransmission(e.player,e.session,true);if(!e.session.background){e.session.log("发射中断：FE 不足");send(e.player,e.session,"update");}return false;}e.session.chargedTick=now+20;}return true;
     }
     static void voice(ServerPlayer p,byte[] data){
         if(data.length!=Packets.FRAME)return;Session s=sessions.get(p.getUUID());if(s==null)return;
@@ -862,9 +887,12 @@ final class RadioServer {
         for(var p:server.getPlayerList().getPlayers()){
             AntennaPlacement.tick(p);SatelliteService.tick(p);MeteorService.tick(p);WaveView.tick(p);
             Session s=sessions.get(p.getUUID());if(s==null)continue;long time=p.level().getGameTime();Endpoint e=endpoint(p,s);if(time-s.overloadAt>4)s.overload=0;
-            if(e!=null&&s.txUntil>0&&s.txUntil<=time){finishAudio(e);s.txUntil=0;s.cw=false;s.sstvHold=false;if(s.background&&!s.audioListen){sessions.remove(p.getUUID());continue;}}
+            if(s.txUntil<=time&&(s.txUntil>0||s.pttPrepared||s.satTxActive||s.dwRestoreMain!=null)){
+                stopTransmission(p,s,true);
+                if(s.background&&!s.audioListen){closeSession(p,false,false);continue;}
+                e=endpoint(p,s);
+            }
             if(e!=null){
-                if(s.dwRestoreMain!=null&&s.txUntil<=time){e.t.bSelected=s.dwRestoreMain;s.dwRestoreMain=null;e.save();}
                 DualWatch dw=dwFor(e);
                 int tickMode=(RadioCatalog.dual(e.model)&&e.t.hasB()&&!satelliteAutoOwnsRx(e))?e.t.dwMode:DualWatch.MAIN_ONLY;
                 dw.tick(time*50,tickMode,e.t.bSelected,s.txUntil>time);
@@ -876,10 +904,10 @@ final class RadioServer {
                 if(s.txUntil<=time)s.totStart=Long.MIN_VALUE;
                 else{
                     if(s.totStart==Long.MIN_VALUE)s.totStart=time;
-                    if(e.t.tot&&(time-s.totStart)/20.0>=totSeconds){finishAudio(e);s.txUntil=0;s.cw=false;s.totStart=Long.MIN_VALUE;s.log(String.format(Locale.ROOT,"TOT 发射超时（%d 秒），已自动断发",(int)totSeconds));send(p,s,"update");}
+                    if(e.t.tot&&(time-s.totStart)/20.0>=totSeconds){stopTransmission(p,s,true);s.totStart=Long.MIN_VALUE;s.log(String.format(Locale.ROOT,"TOT 发射超时（%d 秒），已自动断发",(int)totSeconds));send(p,s,"update");}
                 }
             }
-            if(time-s.heartbeat>80||e==null&&device(p,s)==null){if(!s.background)send(p,s,"closed");sessions.remove(p.getUUID());continue;}
+            if(time-s.heartbeat>80||e==null&&device(p,s)==null){closeSession(p,true,true);continue;}
             if(e!=null){
                 if(e.t.mode.carrierOnly()&&onAir(e)&&chargeTx(e,time))route(e,null,null);
                 if(s.cw&&!s.streamCw&&onAir(e)&&chargeTx(e,time)){int frames=time%2==0?2:3;for(int i=0;i<frames;i++)route(e,CW,null);}
@@ -1211,24 +1239,12 @@ final class RadioServer {
         QsoLog.add(book,new QsoLog.Entry(System.currentTimeMillis(),rp.getGameProfile().name()+"（自听）","",hz,"FT8",Integer.toString(msg.snr()),"月面反射（自听）",384400.0,msg.text(),signal));
         qsoDirty=true;grantQso(rp,"first_contact");
     }
-    static void qsoSend(ServerPlayer p,String notice){
+    static void qsoSend(ServerPlayer p,String notice){qsoSend(p,notice,0,12);}
+    /** Server-side newest-first pagination with a hard JSON budget below Packets.State's 16,384-character wire cap. */
+    static void qsoSend(ServerPlayer p,String notice,int page,int pageSize){
         if(!ServerPlayNetworking.canSend(p,Packets.State.TYPE))return;
-        QsoLog.Book book=QSO_BOOKS.computeIfAbsent(p.getUUID(),k->new QsoLog.Book());
-        QsoLog.Stats st=QsoLog.stats(book);
-        JsonArray arr=new JsonArray();int n=0;
-        for(int i=book.entries.size()-1;i>=0&&n<120;i--,n++){
-            QsoLog.Entry e=book.entries.get(i);
-            JsonObject o=new JsonObject();
-            o.addProperty("time",e.timeText());o.addProperty("peer",e.peerCall);o.addProperty("mhz",String.format(Locale.ROOT,"%.4f",e.hz/1e6));
-            o.addProperty("mode",e.mode);o.addProperty("report",e.report);o.addProperty("path",e.path);
-            o.addProperty("dist",String.format(Locale.ROOT,"%.1f",e.distKm));o.addProperty("count",e.count);o.addProperty("note",e.note);
-            arr.add(o);
-        }
-        JsonObject out=new JsonObject();out.add("entries",arr);
-        JsonObject so=new JsonObject();
-        so.addProperty("count",st.entries());so.addProperty("peers",st.uniquePeers());so.addProperty("eme",st.emeCount());so.addProperty("sat",st.satCount());so.addProperty("ft8",st.ft8Count());so.addProperty("dist",st.totalDistanceKm());
-        out.add("stats",so);out.addProperty("notice",notice==null?"":notice);
-        ServerPlayNetworking.send(p,new Packets.State("qso",out.toString()));
+        String json=QsoLog.pageJson(QSO_BOOKS.computeIfAbsent(p.getUUID(),k->new QsoLog.Book()),page,pageSize,notice);
+        if(json.length()<=Packets.STATE_JSON_MAX)ServerPlayNetworking.send(p,new Packets.State("qso",json));
     }
     static Path qsoExport(ServerPlayer p){
         QsoLog.Book book=QSO_BOOKS.computeIfAbsent(p.getUUID(),k->new QsoLog.Book());
@@ -1260,13 +1276,114 @@ final class RadioServer {
             return t.watches().get(t.bSelected?1:0);
         return currentListenWatch(e);
     }
-    /** Applies dual-watch PTT slot decision before start() so the actual TX VFO parameters are used. */
-    static void applyDualWatchTx(Endpoint e){
-        if(e==null||!RadioCatalog.dual(e.model)||!e.t.hasB()||satelliteAutoOwnsRx(e))return;
+    /** Applies dual-watch PTT slot decision on fresh TX start only; returns whether the user's selected VFO was overridden. */
+    static boolean applyDualWatchTx(Endpoint e){
+        if(e==null||!RadioCatalog.dual(e.model)||!e.t.hasB()||satelliteAutoOwnsRx(e))return false;
         boolean mainB=e.t.bSelected;
         int txSlot=dwFor(e).beginTx(e.t.dwMode,mainB,e.level().getGameTime()*50);
-        if(txSlot!=(mainB?1:0)){e.session.dwRestoreMain=mainB;e.t.bSelected=txSlot==1;e.save();}
-        else e.session.dwRestoreMain=null;
+        e.t.bSelected=txSlot==1;
+        boolean overrode=txSlot!=(mainB?1:0);
+        e.session.dwRestoreMain=overrode?mainB:null;
+        return overrode;
+    }
+
+    /** Transactional PTT/CW start and heartbeat refresh: tuning commands never enter here, failed starts roll back cleanly. */
+    static void handlePtt(Endpoint e,Session s,long now,boolean cw,String a){
+        Tuning t=e.t();
+        boolean fresh=!s.pttPrepared||s.txUntil<=now;
+        if(!fresh){
+            // Heartbeat refresh from held PTT key: extend TX window only, never re-run beginTx (which would wipe dwRestoreMain).
+            start(e,now,cw);
+            return;
+        }
+        boolean prevMain=t.bSelected;
+        Boolean prevRestore=s.dwRestoreMain;
+        s.pttPrepared=false;
+        boolean satPrepared=t.mode!=Mode.APRS&&SatelliteService.prepareTransmit(e);
+        applyDualWatchTx(e);
+        boolean started=t.mode!=Mode.APRS&&start(e,now,cw);
+        if(started){
+            s.pttPrepared=true;
+            if(satPrepared)s.satTxActive=true;
+            s.streamCw=s.cw&&a.equals("stream");s.heartbeat=now;
+            if(!a.equals("hold")&&!a.equals("stream"))s.log("发射 "+t.currentMode()+"  "+t.txHz()+" Hz");
+            e.save();
+        }else{
+            if(satPrepared)SatelliteService.restoreTransmit(e,t);
+            t.bSelected=prevMain;s.dwRestoreMain=prevRestore;s.satTxActive=false;
+            dwFor(e).resetPhase(t.dwMode,prevMain,now*50);
+            e.save();
+            if(!a.equals("hold"))s.log("操作被拒：检查机型、波段、天线、供电或权限。");
+        }
+    }
+
+    /** Central TX stop: plays tail audio, restores any dual-watch/satellite TX VFO override, persists and clears TX flags. */
+    static void stopTransmission(ServerPlayer p,Session s,boolean playTail){
+        if(s==null)return;
+        Endpoint e=p!=null?endpoint(p,s):null;
+        if(e!=null){if(playTail)finishAudio(e);else{s.relayListeners.clear();s.listeners.clear();}}
+        else{s.relayListeners.clear();s.listeners.clear();}
+        if(e!=null){
+            Tuning t=e.t();boolean dirty=false;
+            if(s.satTxActive){SatelliteService.restoreTransmit(e,t);dirty=true;}
+            if(s.dwRestoreMain!=null){t.bSelected=s.dwRestoreMain;dirty=true;}
+            if(dirty)e.save();
+        }else if(s.dwRestoreMain!=null||s.satTxActive){
+            restoreOrphanTuning(p,s);
+        }
+        s.txUntil=0;s.cw=false;s.streamCw=false;s.sstvHold=false;
+        s.pttPrepared=false;s.satTxActive=false;s.dwRestoreMain=null;s.satCompOffsetHz=0;
+        WebBridge.flushRemainingAudio();
+    }
+
+    /** Replacing a player's session must clean up the previous session's temporary TX state before dropping it. */
+    private static void putSession(ServerPlayer p,Session next){
+        Session old=sessions.get(p.getUUID());
+        if(old!=null&&old!=next)closeSession(p,false,true);
+        sessions.put(p.getUUID(),next);
+    }
+
+    /** All session-removal paths funnel here so temporary TX VFOs and audio tails are never leaked. */
+    static void closeSession(ServerPlayer p,boolean notifyClosed,boolean stopTx){
+        if(p==null)return;
+        Session s=sessions.get(p.getUUID());if(s==null)return;
+        if(stopTx)stopTransmission(p,s,true);
+        else{s.relayListeners.clear();s.listeners.clear();}
+        if(notifyClosed&&!s.background&&p.isAlive())send(p,s,"closed");
+        sessions.remove(p.getUUID(),s);
+    }
+
+    private static void restoreOrphanTuning(ServerPlayer p,Session s){
+        if(p==null||s.serial==null)return;
+        if(s.origin==Origin.HAND){
+            for(int i=0;i<p.getInventory().getContainerSize();i++){
+                ItemStack it=p.getInventory().getItem(i);
+                if(it!=null&&it.getItem() instanceof GearItems.Handheld hm&&s.serial.toString().equals(GearItems.data(it).getStringOr("serial",""))){
+                    Tuning t=Tuning.read(GearItems.data(it),hm.model);
+                    if(s.satTxActive&&t.satBaseRx>0){
+                        SatelliteService.Sat sat=SatelliteService.byId(SatelliteService.selected.getOrDefault(p.getUUID(),0));
+                        SatelliteService.restoreDownlink(t,hm.model,sat,0,t.satDopplerAuto);
+                    }
+                    if(s.dwRestoreMain!=null)t.bSelected=s.dwRestoreMain;
+                    if(!t.hasB())t.bSelected=false;
+                    GearItems.update(it,tag->{CompoundTag cfg=t.tag();for(String k:cfg.keySet())tag.put(k,cfg.get(k));});
+                    RadioDisplay.handheld(it,hm.model.id(),t).apply(it,GearItems.ant(it));
+                    return;
+                }
+            }
+        }
+        if(p.level().getServer()==null)return;
+        for(ServerLevel lvl:p.level().getServer().getAllLevels()){
+            for(Device d:Device.loaded(lvl)){
+                if(d.serial.equals(s.serial)&&d.tuning!=null){
+                    Tuning t=d.tuning;
+                    if(s.satTxActive)SatelliteService.restoreDeviceDownlink(d,t);
+                    if(s.dwRestoreMain!=null)t.bSelected=s.dwRestoreMain;
+                    if(!t.hasB())t.bSelected=false;
+                    d.setChanged();d.refreshDisplay(lvl);return;
+                }
+            }
+        }
     }
 
     static void audioState(Endpoint e){

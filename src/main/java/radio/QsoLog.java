@@ -13,7 +13,8 @@ import java.util.*;
 
 /** Persistent operator QSO logbook: merge windows, RST reports, statistics, CSV export and JSON persistence. */
 public final class QsoLog {
-    public static final int MAX_ENTRIES = 300;
+    public static final int MAX_ENTRIES = 5000;
+    public static final int MIN_PAGE_SIZE = 3, MAX_PAGE_SIZE = 50;
     public static final long MERGE_WINDOW_MS = 10 * 60_000L; // 10 minutes: same peer + nearby frequency + same mode = one QSO
 
     public static final class Entry {
@@ -101,11 +102,43 @@ public final class QsoLog {
         };
     }
 
-    private static String csvCell(String s) {
-        if (s == null) return "";
-        if (s.indexOf(',') >= 0 || s.indexOf('"') >= 0 || s.indexOf('\n') >= 0 || s.indexOf('\r') >= 0)
-            return '"' + s.replace("\"", "\"\"") + '"';
+    public static int pageCount(int total, int pageSize) {
+        int ps = Math.max(1, pageSize);
+        return total <= 0 ? 1 : (total + ps - 1) / ps;
+    }
+
+    public static int clampPage(int page, int total, int pageSize) {
+        return Math.clamp(page, 0, pageCount(total, pageSize) - 1);
+    }
+
+    /** Newest-first page slice; page 0 is the most recent entries. */
+    public static List<Entry> page(Book book, int page, int pageSize) {
+        int ps = Math.clamp(pageSize, MIN_PAGE_SIZE, MAX_PAGE_SIZE);
+        int p = clampPage(page, book.entries.size(), ps);
+        int end = book.entries.size() - p * ps;
+        int start = Math.max(0, end - ps);
+        List<Entry> out = new ArrayList<>();
+        for (int i = end - 1; i >= start; i--) out.add(book.entries.get(i));
+        return out;
+    }
+
+    /** Prevent spreadsheet formula injection while keeping ordinary numeric cells numeric. */
+    static String csvSafe(String s) {
+        if (s == null || s.isEmpty()) return s == null ? "" : s;
+        char c = s.charAt(0);
+        if (c == '\t' || c == '\r') return "'" + s;
+        if (c == '=' || c == '+' || c == '-' || c == '@') {
+            if (s.matches("-?\\d+(\\.\\d+)?")) return s;
+            return "'" + s;
+        }
         return s;
+    }
+
+    private static String csvCell(String s) {
+        String safe = csvSafe(s);
+        if (safe.indexOf(',') >= 0 || safe.indexOf('"') >= 0 || safe.indexOf('\n') >= 0 || safe.indexOf('\r') >= 0)
+            return '"' + safe.replace("\"", "\"\"") + '"';
+        return safe;
     }
 
     public static String toCsv(Book book) {
@@ -120,6 +153,35 @@ public final class QsoLog {
               .append(e.count).append(',').append(csvCell(e.note)).append('\n');
         }
         return sb.toString();
+    }
+
+    /** Pure builder for the paged QSO wire payload; enforces a strict budget below Packets.State's 16,384-character cap. */
+    public static String pageJson(Book book, int page, int pageSize, String notice) {
+        int ps = Math.clamp(pageSize, MIN_PAGE_SIZE, MAX_PAGE_SIZE);
+        Stats st = stats(book);
+        int actualPage = clampPage(page, book.entries.size(), ps);
+        List<Entry> rows = page(book, actualPage, ps);
+        JsonArray arr = new JsonArray();
+        int budget = 0;
+        for (Entry e : rows) {
+            JsonObject o = new JsonObject();
+            String note = e.note != null && e.note.length() > 80 ? e.note.substring(0, 80) : e.note;
+            o.addProperty("time", e.timeText()); o.addProperty("peer", e.peerCall); o.addProperty("mhz", String.format(Locale.ROOT, "%.4f", e.hz / 1e6));
+            o.addProperty("mode", e.mode); o.addProperty("report", e.report); o.addProperty("path", e.path);
+            o.addProperty("dist", String.format(Locale.ROOT, "%.1f", e.distKm)); o.addProperty("count", e.count); o.addProperty("note", note == null ? "" : note);
+            String encoded = o.toString();
+            if (budget + encoded.length() > 14500) break;
+            budget += encoded.length() + 1;
+            arr.add(o);
+        }
+        JsonObject out = new JsonObject(); out.add("entries", arr);
+        out.addProperty("page", actualPage); out.addProperty("pages", pageCount(book.entries.size(), ps)); out.addProperty("total", book.entries.size());
+        JsonObject so = new JsonObject();
+        so.addProperty("count", st.entries()); so.addProperty("peers", st.uniquePeers()); so.addProperty("eme", st.emeCount()); so.addProperty("sat", st.satCount()); so.addProperty("ft8", st.ft8Count()); so.addProperty("dist", st.totalDistanceKm());
+        out.add("stats", so); out.addProperty("notice", notice == null ? "" : notice);
+        String json = out.toString();
+        if (json.length() > 16000) { out.addProperty("notice", ""); out.add("entries", new JsonArray()); json = out.toString(); }
+        return json;
     }
 
     public static String toJson(Map<UUID, Book> books) {
@@ -145,23 +207,28 @@ public final class QsoLog {
         try {
             JsonObject root = JsonParser.parseString(json).getAsJsonObject();
             for (Map.Entry<String, JsonElement> e : root.entrySet()) {
-                UUID id;
-                try { id = UUID.fromString(e.getKey()); } catch (IllegalArgumentException ex) { continue; }
-                Book b = new Book();
-                if (e.getValue().isJsonArray()) {
-                    for (JsonElement el : e.getValue().getAsJsonArray()) {
-                        if (!el.isJsonObject()) continue;
-                        JsonObject o = el.getAsJsonObject();
-                        long t = o.get("t").getAsLong();
-                        String pc = str(o, "pc", ""), pi = str(o, "pi", ""), m = str(o, "m", ""), r = str(o, "r", ""), p = str(o, "p", ""), n = str(o, "n", "");
-                        long hz = num(o, "hz", 0); double d = dbl(o, "d", 0), sig = dbl(o, "sig", -120);
-                        Entry q = new Entry(t, pc, pi, hz, m, r, p, d, n, sig);
-                        q.count = Math.max(1, o.has("c") ? o.get("c").getAsInt() : 1);
-                        b.entries.add(q);
-                        while (b.entries.size() > MAX_ENTRIES) b.entries.remove(0);
+                try {
+                    UUID id = UUID.fromString(e.getKey());
+                    Book b = new Book();
+                    if (e.getValue().isJsonArray()) {
+                        for (JsonElement el : e.getValue().getAsJsonArray()) {
+                            try {
+                                if (!el.isJsonObject()) continue;
+                                JsonObject o = el.getAsJsonObject();
+                                long t = num(o, "t", 0);
+                                String pc = str(o, "pc", ""), pi = str(o, "pi", ""), m = str(o, "m", ""), r = str(o, "r", ""), p = str(o, "p", ""), n = str(o, "n", "");
+                                long hz = num(o, "hz", 0); double d = dbl(o, "d", 0), sig = dbl(o, "sig", -120);
+                                if (!Double.isFinite(d) || !Double.isFinite(sig)) continue;
+                                Entry q = new Entry(t, pc, pi, hz, m, r, p, d, n, sig);
+                                int c = 1; try { c = o.has("c") ? o.get("c").getAsInt() : 1; } catch (Exception ignored) {}
+                                q.count = Math.max(1, c);
+                                b.entries.add(q);
+                                while (b.entries.size() > MAX_ENTRIES) b.entries.remove(0);
+                            } catch (Exception ignored) { /* skip only the malformed row */ }
+                        }
                     }
-                }
-                out.put(id, b);
+                    out.put(id, b);
+                } catch (Exception ignored) { /* skip only the malformed player entry */ }
             }
         } catch (Exception ignored) {}
         return out;
@@ -173,7 +240,7 @@ public final class QsoLog {
 
     public static Map<UUID, Book> load(Path file) {
         try {
-            if (Files.isRegularFile(file) && Files.size(file) < 16 * 1024 * 1024) return fromJson(Files.readString(file, StandardCharsets.UTF_8));
+            if (Files.isRegularFile(file) && Files.size(file) < 64 * 1024 * 1024) return fromJson(Files.readString(file, StandardCharsets.UTF_8));
         } catch (Exception ignored) {}
         return new HashMap<>();
     }

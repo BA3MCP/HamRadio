@@ -69,6 +69,7 @@ public final class DualWatch {
         }
         if (transmitting) {
             formalRx = false;
+            maxGapMs = RX_GAP_END_MS;
             alternating = false;
             remainMs = AFTER_TX_MS;
             return;
@@ -79,6 +80,7 @@ public final class DualWatch {
                 return; // countdown frozen while receiving
             }
             formalRx = false; // station stopped talking; remaining 3.6 s hold window starts counting down now
+            maxGapMs = RX_GAP_END_MS; // do not leak CW's 900 ms carrier-gap tolerance into later voice/squelch sessions
         }
         remainMs -= dt;
         if (remainMs <= 0) {

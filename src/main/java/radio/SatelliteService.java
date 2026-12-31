@@ -100,7 +100,7 @@ final class SatelliteService {
         var id=p.getUUID();atWorld(p.getX(),p.getZ(),p.getY());if(c.op().equals("sat_close")){listening.remove(id);return true;}
         if(!panel(p)||p.isSpectator())return true;long t=p.level().getGameTime();if(t-lastRequest.getOrDefault(id,-100L)<4)return true;lastRequest.put(id,t);
         if(c.op().equals("sat_heartbeat"))listening.put(id,t+65);
-        else if(c.op().equals("sat_cancel")){selected.remove(id);sendTrack(p,null);satelliteAutoTuneCancel(p);}
+        else if(c.op().equals("sat_cancel")){int prev=selected.getOrDefault(id,0);selected.remove(id);sendTrack(p,null);satelliteAutoTuneCancel(p,prev);}
         else if(c.op().equals("sat_browse")||c.op().equals("sat_select")){
             int n;try{n=Integer.parseInt(c.arg());}catch(NumberFormatException e){return true;}
             if(CATALOG.stream().noneMatch(s->s.id==n))return true;browsing.put(id,n);
@@ -133,8 +133,9 @@ final class SatelliteService {
         final int viewId=n;
         var vl=look(n,now);long rrate=(look(n,now+1)!=null&&look(n,now-1)!=null)?Math.round((look(n,now+1).range()-look(n,now-1).range())*500):0;
         Sat vs=CATALOG.stream().filter(cs->cs.id==viewId).findFirst().orElse(CATALOG.getFirst());
-        m.put("satRxDopplerHz",downlinkShiftHz(rrate,vs.down()));m.put("selected",selected.getOrDefault(id,0));m.put("now",now);m.put("look",l);m.put("epoch",o==null?0:o.epoch());m.put("sample",samplePoint);m.put("lat",point.lat());m.put("lon",point.lon());m.put("passes",l==null?List.of():passes.getOrDefault(n,List.of()).stream().filter(x->x.set()>now).toList());
-        ServerPlayNetworking.send(p,new Packets.State(op,RadioServer.JSON.toJson(m)));
+        m.put("satRxDopplerHz",downlinkShiftHz(rrate,vs.down()));m.put("selected",selected.getOrDefault(id,0));m.put("now",now);m.put("look",l);m.put("epoch",o==null?0:o.epoch());m.put("sample",samplePoint);m.put("lat",point.lat());m.put("lon",point.lon());m.put("passes",l==null?List.of():passes.getOrDefault(n,List.of()).stream().filter(x->x.set()>now).limit(20).toList());
+        String json=RadioServer.JSON.toJson(m);
+        if(json.length()<=Packets.STATE_JSON_MAX)ServerPlayNetworking.send(p,new Packets.State(op,json));
     }
     private static final double C_LIGHT=299792458.0;
     private static final TickMemo<List<SatUp>> UPLINK_MEMO=new TickMemo<>(0,4096);
@@ -287,6 +288,11 @@ final class SatelliteService {
         return applySatellitePlan(t,m,s,rateMps,transmitting,initialize,RadioCatalog.dual(m));
     }
     static boolean applySatellitePlan(Tuning t,RadioCatalog.Model m,Sat s,double rateMps,boolean transmitting,boolean initialize,boolean dualCapable){
+        if(s==null)return false;
+        boolean selAtEntry=t.bSelected;
+        // Changing tracked satellite (or rotator target) must re-bind base RX/TX to the new satellite, never reuse old satellite's base.
+        if(t.satFollowId!=0&&t.satFollowId!=s.id())initialize=true;
+        t.satFollowId=s.id();
         boolean changed=false;
         int tone=s.tone!=0?2000+s.tone:0;
         if(initialize){
@@ -294,6 +300,7 @@ final class SatelliteService {
             RadioCatalog.Mode rxM=keepRxMode(t.mode,s)?t.mode:rxModeFor(s,m);
             RadioCatalog.Mode txM=keepTxMode(t.mode,s)?t.mode:txModeFor(s,m);
             if(dualCapable){
+                t.bSelected=false;
                 long rxWant=t.satDopplerAuto?rxTuneHz(s.down(),rateMps):s.down();
                 long txWant=t.satDopplerAuto?txTuneHz(s.up(),rateMps):s.up();
                 if(!m.allowed(txWant,txM))txWant=s.up();
@@ -303,7 +310,7 @@ final class SatelliteService {
                 if(m.allowed(initRx,rxM)){t.hz=initRx;t.mode=rxM;t.offset=0;t.tone=tone;changed=true;}
             }
             t.satLastA=t.hz;t.satLastB=t.hasB()?t.second:0;
-            return changed;
+            return changed||selAtEntry!=t.bSelected;
         }
         if(!t.satDopplerAuto)return false;
         long downShift=Math.round(downlinkShiftHz(rateMps,s.down()));
@@ -341,9 +348,92 @@ final class SatelliteService {
         RadioDisplay.handheld(stack,hm.model.id(),t).apply(stack,GearItems.ant(stack));
     }
 
-    static void satelliteAutoTuneCancel(ServerPlayer p){
+    /**
+     * Restore receive VFO after satellite TX or when leaving satellite follow. Pure logic (offline-testable).
+     * When applyDoppler=false, returns to the unshifted nominal/user base downlink (and nominal uplink on VFO B).
+     */
+    static boolean restoreDownlink(Tuning t,RadioCatalog.Model m,Sat s,double rateMps,boolean applyDoppler){
+        if(t==null||t.satBaseRx<=0)return false;
+        long downRef=s!=null?s.down():t.satBaseRx;
+        long wantRx=t.satBaseRx+Math.round(applyDoppler?downlinkShiftHz(rateMps,downRef):0);
+        boolean oldB=t.bSelected;long oldHz=t.hz,oldBHz=t.second;RadioCatalog.Mode oldMode=t.mode;
+        t.bSelected=false;
+        RadioCatalog.Mode rxM=s!=null?(keepRxMode(t.mode,s)?t.mode:rxModeFor(s,m)):(m.allowed(wantRx,t.mode)?t.mode:m.initial());
+        if(!m.allowed(wantRx,rxM))rxM=m.allowed(t.satBaseRx,rxM)?rxM:(m.allowed(t.satBaseRx,m.initial())?m.initial():rxM);
+        long finalRx=m.allowed(wantRx,rxM)?wantRx:t.satBaseRx;
+        if(m.allowed(finalRx,rxM)){t.hz=finalRx;t.mode=rxM;}
+        t.offset=0;
+        if(dualCapablePlan(m,t)&&!applyDoppler&&t.satBaseTx>0&&m.allowed(t.satBaseTx,t.modeB()!=null?t.modeB():rxM)){
+            t.second=t.satBaseTx;
+        }
+        t.satLastA=t.hz;t.satLastB=t.hasB()?t.second:0;
+        return oldB!=t.bSelected||oldHz!=t.hz||oldBHz!=t.second||oldMode!=t.mode;
+    }
+
+    private static boolean dualCapablePlan(RadioCatalog.Model m,Tuning t){return RadioCatalog.dual(m)&&t.hasB();}
+
+    /** Clears satellite auto-Doppler follow and restores unshifted receive downlink before dropping the base VFOs. */
+    static void clearAutoFollow(Tuning t,RadioCatalog.Model m,Sat s){
+        if(t.satBaseRx>0)restoreDownlink(t,m,s,0,false);
+        t.bSelected=false;t.clearSatelliteFollow();
+    }
+
+    private static Sat deviceTrackingSatellite(Device device){
+        if(device==null||!(device.getLevel() instanceof net.minecraft.server.level.ServerLevel sl))return null;
+        for(Device ant:device.rfNeighborsThroughSwitch(sl)){
+            if(ant!=null&&ant.rotator!=null&&ant.rotator.mode==RotatorControl.Mode.SATELLITE){Sat s=byId(ant.rotator.satellite);if(s!=null)return s;}
+        }
+        return null;
+    }
+
+    private static Sat trackingSatelliteFor(RadioServer.Endpoint e){
+        if(e==null)return null;
+        if(e.device()!=null)return deviceTrackingSatellite(e.device());
+        return holding(e.player())?byId(selected.getOrDefault(e.player().getUUID(),0)):null;
+    }
+
+    /** Restore downlink on a block radio Tuning directly (used when the player has stepped out of session reach). */
+    static boolean restoreDeviceDownlink(Device d,Tuning t){
+        if(d==null||t==null||t.satBaseRx<=0)return false;
+        Sat sat=deviceTrackingSatellite(d);
+        long now=utc();
+        Orbit.Look lk=sat!=null?look(sat.id(),now):null;
+        double rate=lk!=null&&lk.el()>-5?rangeRateMps(sat.id(),now):0;
+        return restoreDownlink(t,RadioCatalog.BY_ID.get(d.kind),sat,rate,t.satDopplerAuto);
+    }
+
+    /** Called when a TX session ends (release, timeout, disconnect, failure): restores downlink VFO unconditionally. */
+    static boolean restoreTransmit(RadioServer.Endpoint e,Tuning t){
+        if(t==null||t.satBaseRx<=0)return false;
+        Sat sat=trackingSatelliteFor(e);
+        long now=utc();
+        Orbit.Look lk=sat!=null?look(sat.id(),now):null;
+        double rate=lk!=null&&lk.el()>-5?rangeRateMps(sat.id(),now):0;
+        return restoreDownlink(t,e.model(),sat,rate,t.satDopplerAuto);
+    }
+
+    static void disableAutoDoppler(RadioServer.Endpoint e){
+        if(e==null)return;
+        Sat sat=trackingSatelliteFor(e);
+        clearAutoFollow(e.t(),e.model(),sat);
+        e.save();
+    }
+
+    static void disableAutoDopplerHandheld(ServerPlayer p,GearItems.Handheld hm,ItemStack stack){
+        Tuning ht=Tuning.read(GearItems.data(stack),hm.model);
+        Sat sat=byId(selected.getOrDefault(p.getUUID(),0));
+        clearAutoFollow(ht,hm.model,sat);
+        saveHandheldTuning(stack,hm,ht);
+    }
+
+    static void satelliteAutoTuneCancel(ServerPlayer p){satelliteAutoTuneCancel(p,selected.getOrDefault(p.getUUID(),0));}
+
+    static void satelliteAutoTuneCancel(ServerPlayer p,int satId){
         ItemStack stack=p.getMainHandItem();
-        if(stack.getItem() instanceof GearItems.Handheld hm){Tuning t=Tuning.read(GearItems.data(stack),hm.model);if(t.satBaseRx!=0){t.clearSatelliteFollow();saveHandheldTuning(stack,hm,t);}}
+        if(stack.getItem() instanceof GearItems.Handheld hm){
+            Tuning t=Tuning.read(GearItems.data(stack),hm.model);
+            if(t.satBaseRx!=0){clearAutoFollow(t,hm.model,byId(satId));saveHandheldTuning(stack,hm,t);}
+        }
         var s=RadioServer.sessions.get(p.getUUID());
         if(s!=null){s.satCompOffsetHz=0;}
     }
@@ -367,21 +457,28 @@ final class SatelliteService {
         if(applySatellitePlan(t,RadioCatalog.BY_ID.get(radio.kind),sat,rangeRateMps(satId,utc()),false,t.satBaseRx==0))radio.setChanged();
     }
 
-    /** Called right before PTT/CW starts so even single-VFO handhelds transmit on the Doppler pre-compensated uplink from sample one. */
-    static void prepareTransmit(RadioServer.Endpoint e){
-        if(e==null||!e.t().satDopplerAuto)return;
-        Sat sat=null;
-        if(e.device()==null&&holding(e.player()))sat=byId(selected.getOrDefault(e.player().getUUID(),0));
-        else if(e.device()!=null){
-            for(Device ant:e.device().rfNeighborsThroughSwitch(e.level())){
-                if(ant!=null&&ant.rotator!=null&&ant.rotator.mode==RotatorControl.Mode.SATELLITE){sat=byId(ant.rotator.satellite);if(sat!=null)break;}
-            }
-        }
-        if(sat==null)return;
-        double rate=rangeRateMps(sat.id(),utc());
+    /**
+     * Called before starting PTT/CW so the radio transmits on the Doppler pre-compensated uplink from sample one.
+     * Returns true only when a valid, in-coverage satellite uplink plan was actually applied; restores downlink on failure.
+     */
+    static boolean prepareTransmit(RadioServer.Endpoint e){
+        if(e==null||!e.t().satDopplerAuto)return false;
+        Sat sat=trackingSatelliteFor(e);
+        if(sat==null)return false;
+        long now=utc();
+        Orbit.Look lk=look(sat.id(),now);
+        if(lk==null||lk.el()<=0)return false;
+        double rate=rangeRateMps(sat.id(),now);
+        boolean hadBase=e.t().satBaseRx>0;
         if(e.t().satBaseTx==0)applySatellitePlan(e.t(),e.model(),sat,rate,true,true);
         applySatellitePlan(e.t(),e.model(),sat,rate,true,false);
+        if(!sat.acceptsUplink(e.t().txHz())){
+            if(hadBase)restoreDownlink(e.t(),e.model(),sat,rate,true);
+            else e.t().clearSatelliteFollow();
+            return false;
+        }
         e.save();
+        return true;
     }
 
     /** Server tick driver: personal-panel handhelds + base radios whose connected rotator is in SATELLITE mode. */
@@ -396,7 +493,9 @@ final class SatelliteService {
             if(!(stack.getItem() instanceof GearItems.Handheld hm))continue;
             Tuning t=Tuning.read(GearItems.data(stack),hm.model);
             if(!t.satDopplerAuto)continue;
-            boolean changed=applySatellitePlan(t,hm.model,sat,rangeRateMps(id,now),false,t.satBaseRx==0);
+            var sess=RadioServer.sessions.get(p.getUUID());
+            boolean txing=sess!=null&&sess.satTxActive&&sess.txUntil>p.level().getGameTime();
+            boolean changed=applySatellitePlan(t,hm.model,sat,rangeRateMps(id,now),txing,t.satBaseRx==0);
             if(changed)saveHandheldTuning(stack,hm,t);
         }
         Set<UUID> touched=new HashSet<>();
