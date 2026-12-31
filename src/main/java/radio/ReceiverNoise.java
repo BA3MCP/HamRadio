@@ -5,6 +5,8 @@ final class ReceiverNoise {
     static final String DEFAULT="rural";
     record Parts(double thermal,double receiver,double external,int environment,boolean legacy){
         double total(){return sum(sum(thermal,receiver),external);}
+        /** Noise power at receiver input AFTER a passive pre-LNA attenuator: antenna noise scales by ATT loss, internal receiver noise does not. */
+        double totalAtMixer(double attDb){return attDb<=0||legacy?total():sum(external-attDb,receiver);}
     }
     static double sum(double a,double b){
         if(a==Double.NEGATIVE_INFINITY)return b;if(b==Double.NEGATIVE_INFINITY)return a;
@@ -16,12 +18,16 @@ final class ReceiverNoise {
         return new Parts(thermal,receiver,old+10*Math.log10(-Math.expm1(Math.log(10)*(thermal+8-old)/10)),environment,true);
     }
     static Parts parts(long hz,int bw,int environment,double daylight,double weather,double thunder){
+        return parts(hz,bw,environment,daylight,weather,thunder,0.8);
+    }
+    static Parts parts(long hz,int bw,int environment,double daylight,double weather,double thunder,double nfDb){
         double mhz=Math.max(.3,hz*1e-6);var p=PropagationProfile.current;var c=p.manMade()[Math.clamp(environment,0,3)];
         double beyond=mhz<=250?0:20*Math.log10(mhz/250);
         double man=c[0]-c[1]*Math.log10(Math.min(mhz,250))-beyond;
         double galaxy=p.galactic()[0]-p.galactic()[1]*Math.log10(mhz);
         double atmosphere=interpolate(mhz,p)+Math.clamp(daylight,0,1)*3-beyond+thunder;
-        double thermal=-174+10*Math.log10(bw),receiver=thermal+10*Math.log10(Math.pow(10,.8)-1);
+        double nf=Double.isFinite(nfDb)?Math.max(0,nfDb):0.8;
+        double thermal=-174+10*Math.log10(bw),receiver=thermal+10*Math.log10(Math.max(1e-4,Math.pow(10,nf/10)-1));
         return new Parts(thermal,receiver,thermal+sum(man,sum(galaxy,atmosphere))+weather,environment,false);
     }
     static double floor(long hz,int bw,int environment,double daylight,double weather,double thunder){return parts(hz,bw,environment,daylight,weather,thunder).total();}
