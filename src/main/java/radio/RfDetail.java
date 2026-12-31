@@ -25,10 +25,12 @@ final class RfDetail {
         return Math.clamp(3.5*Math.log10(Ground.SOIL.conductivity()/ground.conductivity())*Math.log1p(metres/18_000)*Math.sqrt(Math.max(.15,mhz/7)),0,45);
     }
     static double groundImage(long hz,double height,double elevation,boolean vertical){
-        if(hz>30_000_000||elevation<=0)return 0;
+        if(hz>500_000_000||elevation<=0)return 0;
+        // Reflection magnitude over land rises toward grazing; horizontal image is out-of-phase, vertical monopole in-phase.
+        double rho=hz<=30_000_000?.46:Math.clamp(.82-.38*Math.sin(elevation),.45,.76);
         double phase=4*Math.PI*hz*height*Math.sin(elevation)/C;
-        double power=1+.46*.46+(vertical?1:-1)*.92*Math.cos(phase);
-        return Math.clamp(10*Math.log10(power),-5,3.3);
+        double power=1+rho*rho+(vertical?1:-1)*2*rho*Math.cos(phase);
+        return Math.clamp(10*Math.log10(Math.max(.02,power)),hz<=30_000_000?-5:-14,20*Math.log10(1+rho));
     }
     static double twoRayDb(double relativeDb,long gameTime,double phaseOffset){
         if(relativeDb<-24||relativeDb>0)return 0;

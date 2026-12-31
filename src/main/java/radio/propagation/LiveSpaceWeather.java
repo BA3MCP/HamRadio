@@ -121,7 +121,7 @@ public final class LiveSpaceWeather {
                     try {
                         HttpRequest req = HttpRequest.newBuilder(URI.create(url))
                                 .timeout(Duration.ofSeconds(4))
-                                .header("User-Agent", "HamRadio/3.3.5 (Minecraft mod)")
+                                .header("User-Agent", "HamRadio/3.3.6 (Minecraft mod)")
                                 .GET().build();
                         HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                         if (res.statusCode() == 200) {
