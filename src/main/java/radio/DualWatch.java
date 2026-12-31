@@ -1,23 +1,11 @@
 package radio;
 
 /**
- * Dual-watch state machine modeled after the LOSEHU 132H firmware (losehu/uv-k5-firmware-custom) RxMode / MENU_TDR.
- *
- * <p>Menu modes (matching firmware gSubMenu_RXMode):
- * <ul>
- *   <li>0 主信道接收发射 (MAIN ONLY): RX and TX both stay on the selected main VFO.</li>
- *   <li>1 双信道接收 / 双频响应 (DWR): alternate RX between A and B every 100 ms while idle; lock onto a channel
- *       while receiving; hold 3.6 s after RX/TX before resuming; PTT transmits on the active RX channel while it is
- *       active (responding where you heard it), otherwise on the main TX VFO.</li>
- *   <li>2 主信道发射副信道接收 (XB / cross-band): RX fixed on the secondary VFO, TX always on the main TX VFO.</li>
- *   <li>3 主信道发射双信道接收 (DW): same 100 ms alternating RX and hold timers as mode 1, but PTT always transmits
- *       on the main TX VFO, and after TX returns RX to the main VFO for the 3.6 s hold.</li>
- * </ul>
- *
- * <p>Timers mirror misc.c / scheduler.c in the firmware:
- * countdown only advances while NOT in formal receive, NOT transmitting and NOT monitoring; formal receive freezes
- * the countdown (loaded with 3.6 s on entering receive), so after the other station stops talking there is a full
- * 3.6 s listen window before alternating resumes. A short squelch blip without valid decode uses a 1.0 s window.
+ * Dual-watch receive/transmit state machine (pure JVM).
+ * Four modes: 0 main-only RX/TX, 1 DWR (alternate RX while idle, respond on active RX channel),
+ * 2 cross-band (fixed RX on secondary VFO, TX on main VFO), 3 DW (alternate RX while idle, TX on main VFO).
+ * Idle alternation runs every 100 ms; formal receive freezes the countdown, and a 3.6 s listen window
+ * follows RX end or TX end before 100 ms alternation resumes. Unconfirmed squelch blips hold for 1.0 s.
  */
 public final class DualWatch {
     public static final int MAIN_ONLY = 0, DUAL_RESPOND = 1, CROSS_BAND = 2, MAIN_TX_DUAL_RX = 3;
@@ -28,6 +16,7 @@ public final class DualWatch {
     public static final long AFTER_TX_MS = 3600;
     /** Voice packets arrive every 20 ms; if no valid packet arrives for this long, formal RX is considered ended. */
     private static final long RX_GAP_END_MS = 120;
+    private long maxGapMs = RX_GAP_END_MS;
 
     private boolean listenB;
     private boolean rxVfoActive;
@@ -85,9 +74,9 @@ public final class DualWatch {
             return;
         }
         if (formalRx) {
-            if (nowMs - lastRxPacketMs <= RX_GAP_END_MS) {
+            if (nowMs - lastRxPacketMs <= Math.max(RX_GAP_END_MS, maxGapMs)) {
                 remainMs = AFTER_RX_MS;
-                return; // countdown frozen while receiving (scheduler.c: FUNCTION_RECEIVE excluded)
+                return; // countdown frozen while receiving
             }
             formalRx = false; // station stopped talking; remaining 3.6 s hold window starts counting down now
         }
@@ -100,7 +89,7 @@ public final class DualWatch {
     private void alternate() {
         listenB = !listenB;
         alternating = true;
-        rxVfoActive = false; // cleared in APP_Update after DualwatchAlternate()
+        rxVfoActive = false;
         remainMs = TOGGLE_MS;
         formalRx = false;
     }
@@ -110,20 +99,25 @@ public final class DualWatch {
      * effective = true when the signal passes demodulation SNR/squelch requirements (enters formal RECEIVE).
      */
     public void noteSignal(long nowMs, int mode, boolean effective) {
+        noteSignal(nowMs, mode, effective, RX_GAP_END_MS);
+    }
+
+    /** Variant allowing a longer carrier-gap tolerance for CW (bridges dit/dah and inter-character silences). */
+    public void noteSignal(long nowMs, int mode, boolean effective, long gapEndMs) {
         if (mode == MAIN_ONLY || mode == CROSS_BAND) return;
         lastTickMs = nowMs;
         lastTouchMs = nowMs;
         if (effective) {
+            maxGapMs = Math.max(RX_GAP_END_MS, gapEndMs);
             formalRx = true;
             alternating = false;
             remainMs = AFTER_RX_MS;
             lastRxPacketMs = nowMs;
             lastActiveB = listenB;
             hasLastActive = true;
-            // APP_StartListening sets gRxVfoIsActive = true only when CROSS_BAND_RX_TX is OFF (mode 1).
             if (mode == DUAL_RESPOND) rxVfoActive = true;
         } else if (!formalRx) {
-            // CheckForIncoming initial blip before signal confirmation: 1.0 s listen window.
+            // Initial squelch blip before signal confirmation: 1.0 s listen window.
             alternating = false;
             remainMs = AFTER_RX_BLIP_MS;
         }
@@ -139,7 +133,7 @@ public final class DualWatch {
             listenB = mainB;
             txSlot = mainSlot;
         } else if (mode == CROSS_BAND) {
-            // Firmware in XB keeps RX_VFO on secondary even while transmitting on main TX_VFO.
+            // XB keeps RX on the secondary VFO even while transmitting on main TX VFO.
             listenB = !mainB;
             txSlot = mainSlot;
             lastActiveB = mainB;
@@ -178,6 +172,8 @@ public final class DualWatch {
         lastTouchMs = nowMs;
         lastTickMs = nowMs;
         formalRx = false;
+        lastRxPacketMs = Long.MIN_VALUE;
+        maxGapMs = RX_GAP_END_MS;
         rxVfoActive = mode == MAIN_ONLY;
         if (mode == MAIN_ONLY) { listenB = mainB; alternating = false; }
         else if (mode == CROSS_BAND) { listenB = !mainB; alternating = false; }

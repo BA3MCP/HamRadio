@@ -373,8 +373,7 @@ final class SatelliteService {
         Sat sat=null;
         if(e.device()==null&&holding(e.player()))sat=byId(selected.getOrDefault(e.player().getUUID(),0));
         else if(e.device()!=null){
-            for(Device.Link x:e.device().radioLinks()){
-                Device ant=Device.peer(e.level(),x);
+            for(Device ant:e.device().rfNeighborsThroughSwitch(e.level())){
                 if(ant!=null&&ant.rotator!=null&&ant.rotator.mode==RotatorControl.Mode.SATELLITE){sat=byId(ant.rotator.satellite);if(sat!=null)break;}
             }
         }
@@ -408,8 +407,7 @@ final class SatelliteService {
                 Sat sat=byId(ant.rotator.satellite);if(sat==null)continue;
                 var l=look(sat.id(),now);if(l==null||l.el()<=0)continue;
                 double rate=rangeRateMps(sat.id(),now);
-                for(Device.Link x:ant.radioLinks()){
-                    Device radio=Device.peer(lvl,x);
+                for(Device radio:ant.rfNeighborsThroughSwitch(lvl)){
                     if(radio==null||!radio.radio()||radio.tuning==null||radio.burnt||!radio.enabled||!radio.tuning.satDopplerAuto)continue;
                     if(!touched.add(radio.serial))continue;
                     boolean txing=false;

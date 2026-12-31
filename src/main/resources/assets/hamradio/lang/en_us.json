@@ -264,5 +264,7 @@
   "block.hamradio.rotator_array_2x4": "2x4 Rotator Yagi Array",
   "item.hamradio.rotator_array_2x4": "2x4 Rotator Yagi Array",
   "block.hamradio.coax_selector": "RF Coax Selector Switch (1-to-4)",
-  "item.hamradio.coax_selector": "RF Coax Selector Switch (1-to-4)"
+  "item.hamradio.coax_selector": "RF Coax Selector Switch (1-to-4)",
+  "key.hamradio.cw_dit": "CW Paddle: Dit",
+  "key.hamradio.cw_dah": "CW Paddle: Dah"
 }

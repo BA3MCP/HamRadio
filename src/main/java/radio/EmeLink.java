@@ -133,6 +133,9 @@ public final class EmeLink {
     }
 
     /** Faraday rotation (degrees) scales with 1/f^2: strongest on 2 m, moderate on 1.25 m, weak on 70 cm. */
+    public static double faradayRotationDeg(long clockTicks, Vec3 src, Vec3 dst, double mhz) {
+        return faradayRotationDeg(clockTicks, src, dst, mhz, geomagneticKp(clockTicks));
+    }
     public static double faradayRotationDeg(long clockTicks, Vec3 src, Vec3 dst, double mhz, double kp) {
         double amp = Math.min(175.0, 2_400_000.0 / Math.max(900.0, mhz * mhz));
         double tSec = clockTicks / 20.0;

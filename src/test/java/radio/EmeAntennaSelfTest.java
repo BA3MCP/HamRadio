@@ -75,6 +75,121 @@ final class EmeAntennaSelfTest {
             check(json.getAsJsonObject("criteria").has("done"), "advancement has 'done' criterion: " + id);
         }
 
+        // ---- 3.5.1 new features and seam fixes ----
+        // (1) Coax selector traversal: radio reaches selected OUT channel; antenna reaches IN radio only when its channel is selected.
+        List<SwitchTopology.PortLink> swLinks = List.of(
+            new SwitchTopology.PortLink("radio-in", -1),
+            new SwitchTopology.PortLink("ant-A", 0),
+            new SwitchTopology.PortLink("ant-B", 1));
+        check(SwitchTopology.throughSwitch(true, "radio-in", swLinks, true, 0).equals(List.of("ant-A")), "radio through switch channel A reaches ant-A");
+        check(SwitchTopology.throughSwitch(true, "radio-in", swLinks, true, 1).equals(List.of("ant-B")), "radio through switch channel B reaches ant-B");
+        check(SwitchTopology.throughSwitch(false, "ant-B", swLinks, true, 0).isEmpty(), "antenna B cannot reach radio through switch while channel A selected");
+        check(SwitchTopology.throughSwitch(false, "ant-B", swLinks, true, 1).equals(List.of("radio-in")), "antenna B reaches radio IN when its channel is selected");
+        check(SwitchTopology.throughSwitch(true, "radio-in", swLinks, false, 1).isEmpty(), "disabled/burnt switch passes no RF either way");
+
+        // (2) DualWatch CW letter-gap bridge and stable non-alternating hold window (drives audioState anchor).
+        long dwt0 = 1_000_000L;
+        DualWatch dwc = new DualWatch();
+        dwc.resetPhase(DualWatch.DUAL_RESPOND, false, dwt0);
+        dwc.tick(dwt0 + 110, DualWatch.DUAL_RESPOND, false, false); // listening B
+        for (long ms = 120; ms <= 300; ms += 20) dwc.noteSignal(dwt0 + ms, DualWatch.DUAL_RESPOND, true, 900);
+        // 560 ms word gap at 15 WPM: formal RX stays locked (no hopping), alternating stays false.
+        for (long ms = 340; ms <= 850; ms += 50) dwc.tick(dwt0 + ms, DualWatch.DUAL_RESPOND, false, false);
+        check(dwc.inFormalRx() && !dwc.isAlternating() && dwc.listenSlot(DualWatch.DUAL_RESPOND, false) == 1, "CW 900 ms gap bridge keeps formal RX without word-space hopping");
+        for (long ms = 900; ms <= 4650; ms += 50) dwc.tick(dwt0 + ms, DualWatch.DUAL_RESPOND, false, false);
+        check(!dwc.isAlternating() && dwc.listenSlot(DualWatch.DUAL_RESPOND, false) == 1, "still non-alternating during 3.6 s post-RX hold after CW carrier closes");
+        for (long ms = 4700; ms <= 5000; ms += 50) dwc.tick(dwt0 + ms, DualWatch.DUAL_RESPOND, false, false);
+        check(dwc.isAlternating(), "alternation resumes only after CW carrier-close gap plus 3.6 s hold window expires");
+
+        // (6) Paddle keyer pure timing tests (16 kHz sample grid, 20 WPM -> unit 60 ms, dah 180 ms, intra gap 60 ms).
+        // Single-lever dit paddle held: regular 60 ms dits every 120 ms.
+        {
+            var pk = new radio.audio.PaddleKeyer(radio.audio.PaddleKeyer.SINGLE_PADDLE, 20);
+            List<long[]> pulses = new ArrayList<>();
+            long stepNs = 62_500L, startCur = -1;
+            for (long t = 0; t < 700_000_000L; t += stepNs) {
+                boolean down = pk.next(t, true, false);
+                if (down && startCur < 0) startCur = t;
+                if (!down && startCur >= 0) { pulses.add(new long[]{startCur, t - startCur}); startCur = -1; }
+            }
+            check(pulses.size() >= 4, "single-lever paddle produces repeated automatic dits while held");
+            check(Math.abs(pulses.get(0)[0] - 0) <= stepNs && Math.abs(pulses.get(0)[1] - 60_000_000L) <= stepNs, "first dit starts immediately and lasts 1 unit");
+            check(Math.abs((pulses.get(1)[0] - pulses.get(0)[0]) - 120_000_000L) <= 2 * stepNs, "dit repetition period is dit+gap = 2 units");
+        }
+        // Iambic A: squeeze both paddles -> alternating dit, dah, dit, dah; release both during element -> finish current element only.
+        {
+            var pk = new radio.audio.PaddleKeyer(radio.audio.PaddleKeyer.IAMBIC_A, 20);
+            List<Long> durations = new ArrayList<>();
+            long stepNs = 62_500L, startCur = -1;
+            for (long t = 0; t < 2_000_000_000L; t += stepNs) {
+                boolean held = t < 1_350_000_000L; // hold both for 1.35 s then release
+                boolean down = pk.next(t, held, held);
+                if (down && startCur < 0) startCur = t;
+                if (!down && startCur >= 0) { durations.add(t - startCur); startCur = -1; }
+            }
+            check(durations.size() >= 4, "iambic squeeze produces alternating elements");
+            for (int i = 0; i < 4; i++) {
+                long want = (i % 2 == 0 ? 60 : 180) * 1_000_000L;
+                check(Math.abs(durations.get(i) - want) <= 2 * stepNs, "iambic A alternates dit/dah durations element #" + i);
+            }
+            check(durations.size() == 8 && Math.abs(durations.get(7) - 180_000_000L) <= 2 * stepNs, "iambic A finishes the in-progress dah after release with no extra memorized element");
+        }
+        // Iambic B: brief dah squeeze during a dit, both released before dit ends -> dit then ONE extra dah then silence.
+        {
+            var pk = new radio.audio.PaddleKeyer(radio.audio.PaddleKeyer.IAMBIC_B, 20);
+            List<Long> durations = new ArrayList<>();
+            long stepNs = 62_500L, startCur = -1;
+            for (long t = 0; t < 1_500_000_000L; t += stepNs) {
+                boolean dit = t >= 10_000_000L && t < 65_000_000L; // 55 ms dit press, released during dit
+                boolean dah = t >= 25_000_000L && t < 40_000_000L; // 15 ms opposite squeeze inside the dit
+                boolean down = pk.next(t, dit, dah);
+                if (down && startCur < 0) startCur = t;
+                if (!down && startCur >= 0) { durations.add(t - startCur); startCur = -1; }
+            }
+            check(durations.size() == 2, "iambic B emits exactly the current dit plus one memorized extra dah");
+            check(Math.abs(durations.get(0) - 60_000_000L) <= 2 * stepNs && Math.abs(durations.get(1) - 180_000_000L) <= 2 * stepNs, "iambic B extra element is a full-length dah");
+        }
+
+        // (7) NoiseBlanker: narrow spikes suppressed, clean carrier preserved, storm bonus bounded.
+        {
+            var nbf = new radio.audio.NoiseBlanker();
+            for (int f = 0; f < 8; f++) {
+                double[] ii = new double[320], qq = new double[320];
+                for (int n = 0; n < 320; n++) ii[n] = 0.05 * Math.sin(n * 0.1);
+                nbf.apply(ii, qq);
+            }
+            double[] ii = new double[320], qq = new double[320];
+            for (int n = 0; n < 320; n++) ii[n] = 0.05 * Math.sin(n * 0.1);
+            for (int n = 40; n < 52; n++) ii[n] = 1.8; // 0.75 ms large impulse
+            double peakBefore = 0; for (int n = 0; n < 320; n++) peakBefore = Math.max(peakBefore, Math.abs(ii[n]));
+            nbf.apply(ii, qq);
+            double peakAfter = 0; for (int n = 0; n < 320; n++) peakAfter = Math.max(peakAfter, Math.abs(ii[n]));
+            check(peakBefore > 1.5 && peakAfter < peakBefore * 0.2, "NB removes narrow impulse spike peak");
+            boolean cleanTailUntouched = true; for (int n = 200; n < 320; n++) if (Math.abs(ii[n] - 0.05 * Math.sin(n * 0.1)) > 1e-9) cleanTailUntouched = false;
+            check(cleanTailUntouched, "NB restores full gain once blanking window ends");
+            check(radio.audio.NoiseBlanker.serverBonusDb(1.0, false) == 0 && radio.audio.NoiseBlanker.serverBonusDb(0, true) == 0, "server NB bonus is zero when off or no storm noise");
+            check(radio.audio.NoiseBlanker.serverBonusDb(1.0, true) > 0 && radio.audio.NoiseBlanker.serverBonusDb(1.0, true) <= 4.5, "server NB storm bonus is bounded");
+        }
+
+        // (8) EME helpers: Faraday linear polarization advice and echo countdown tracker.
+        {
+            var p0 = radio.EmeHelpers.polarAdvice(0);
+            check(p0.preferredMode() == 0 && p0.lossVdb() < 0.1 && p0.lossHdb() > 20, "0 deg Faraday favors vertical polarization");
+            var p90 = radio.EmeHelpers.polarAdvice(90);
+            check(p90.preferredMode() == 1 && p90.lossHdb() < 0.1 && p90.lossVdb() > 20, "90 deg Faraday favors horizontal polarization");
+            var p45 = radio.EmeHelpers.polarAdvice(45);
+            check(Math.abs(p45.lossVdb() - 3.01) < 0.05 && Math.abs(p45.lossHdb() - 3.01) < 0.05, "45 deg Faraday gives symmetric ~3 dB linear projection loss");
+
+            var tr = new radio.EmeHelpers.EchoTracker();
+            check(!tr.update(0L, false, 2.56).windowOpen(), "echo window idle before first TX");
+            check(!tr.update(0L, true, 2.56).windowOpen(), "echo window closed at start of TX");
+            check(tr.update(2560L, true, 2.56).windowOpen(), "echo of beginning of transmission returns after 2.56 s while still keyed");
+            check(tr.update(4000L, false, 2.56).windowOpen(), "at release after 4 s of TX earlier syllables are already echoing");
+            // At release t=4000 ms: txStart=0 so echo of last syllable (t=4000) arrives at t=6560 ms.
+            check(tr.update(5000L, false, 2.56).windowOpen(), "echo window remains open after releasing PTT");
+            check(!tr.update(6700L, false, 2.56).windowOpen(), "echo window closes after last syllable's round-trip completes");
+        }
+
         // Coax selector switch: channel allocation, insertion-loss equivalent metres, not an antenna/radio, resources present.
         Set<Integer> usedCh = new HashSet<>();
         check(WireRoute.firstFreeChannel(usedCh) == 0, "switch first free channel is A(0)");

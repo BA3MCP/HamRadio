@@ -85,6 +85,34 @@ public final class Device extends BlockEntity {
         // A legacy out-of-group tune stays inactive until manually moved to a legal band.
         return RadioCatalog.compatibleAntenna(kind,requested)&&(!RadioCatalog.compatibleAntenna(kind,current)||RadioCatalog.sameDeployment(kind,current,requested));
     }
+    /**
+     * RF coax neighbours of this device, traversing passive coax_selector switches via SwitchTopology: from a radio
+     * side to the antenna on the selected OUT channel; from an antenna side to IN radio when its channel is selected.
+     */
+    List<Device> rfNeighborsThroughSwitch(ServerLevel l){
+        var out=new ArrayList<Device>();if(l==null)return out;
+        Set<String> seen=new HashSet<>(),seenSwitch=new HashSet<>();
+        for(Link x:radioLinks()){
+            Device peer=peer(l,x);if(peer==null)continue;
+            if(peer.kind.equals("coax_selector")){
+                if(!seenSwitch.add(peer.serial.toString()))continue;
+                var plinks=new ArrayList<SwitchTopology.PortLink>();for(Link sl:peer.radioLinks())plinks.add(new SwitchTopology.PortLink(sl.serial(),sl.port()));
+                boolean on=peer.enabled&&!peer.burnt;
+                var targets=SwitchTopology.throughSwitch(radio(),serial.toString(),plinks,on,peer.switchCh);
+                if(!targets.isEmpty()){
+                    String tid=targets.get(0);
+                    for(Link sl:peer.radioLinks())if(sl.serial().equals(tid)){
+                        Device target=peer(l,sl);
+                        if(target!=null&&!target.kind.equals("coax_selector")&&seen.add(target.serial.toString())){
+                            if(radio()?target.antennaEndpoint():target.radio())out.add(target);
+                        }
+                        break;
+                    }
+                }
+            }else if(seen.add(peer.serial.toString()))out.add(peer);
+        }
+        return out;
+    }
     List<Link> radioLinks(){var x=new ArrayList<Link>();if(rf!=null)x.add(rf);x.addAll(moreRf);return x;}
     void removeRf(String serial){if(rf!=null&&rf.serial.equals(serial))rf=null;moreRf.removeIf(x->x.serial.equals(serial));clearMatch();setChanged();}
     void chargeTo(long value){int old=bars;capacity=WeatherPhysics.wear(energy,value,capacity,energy>0&&value==0?level.getRandom().nextInt(500)+1:1);energy=value;bars=WeatherPhysics.bars(energy,capacity);if(old!=bars)sync();else setChanged();}

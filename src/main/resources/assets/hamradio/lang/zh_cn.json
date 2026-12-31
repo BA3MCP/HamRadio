@@ -264,5 +264,7 @@
   "block.hamradio.rotator_array_2x4": "2×4 云台八木阵列",
   "item.hamradio.rotator_array_2x4": "2×4 云台八木阵列",
   "block.hamradio.coax_selector": "同轴天线切换器（1 进 4 出）",
-  "item.hamradio.coax_selector": "同轴天线切换器（1 进 4 出）"
+  "item.hamradio.coax_selector": "同轴天线切换器（1 进 4 出）",
+  "key.hamradio.cw_dit": "CW 自动键：点（Dit）",
+  "key.hamradio.cw_dah": "CW 自动键：划（Dah）"
 }

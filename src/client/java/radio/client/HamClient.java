@@ -16,7 +16,7 @@ import java.nio.file.*;
 import net.fabricmc.loader.api.FabricLoader;
 
 public final class HamClient implements ClientModInitializer {
-    static KeyMapping PTT,CW;
+    static KeyMapping PTT,CW,CW_DIT,CW_DAH;
     static final RadioAudio AUDIO=new RadioAudio();
     static boolean microphone;
     private static boolean wasHeld, wasMorse;
@@ -45,13 +45,15 @@ public final class HamClient implements ClientModInitializer {
         var cat=KeyMapping.Category.register(HamRadio.id("controls"));
         PTT=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.hamradio.ptt",InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_B,cat));
         CW=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.hamradio.cw",InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_N,cat));
+        CW_DIT=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.hamradio.cw_dit",InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_Z,cat));
+        CW_DAH=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.hamradio.cw_dah",InputConstants.Type.KEYSYM,GLFW.GLFW_KEY_X,cat));
         AntennaPreview.init();SkyCorners.init();WaveVision.init();MeteorVision.init();
         ClientPlayNetworking.registerGlobalReceiver(Packets.Placement.TYPE,(packet,ctx)->AntennaPreview.preview=packet.active()?packet:null);
         BlockEntityRendererRegistry.register(HamRadio.DEVICE,DockRenderer::new);
         ClientPlayNetworking.registerGlobalReceiver(Packets.State.TYPE,(s,ctx)->{
             var client=ctx.client();JsonElement root=JsonParser.parseString(s.json());
             if(s.op().equals("channel_state")){
-                var j=root.getAsJsonObject();AUDIO.overload=j.has("overload")?j.get("overload").getAsDouble():0;AUDIO.channel(new RadioAudio.Channel(j.get("active").getAsBoolean(),j.get("open").getAsBoolean(),j.has("txNoise")&&j.get("txNoise").getAsBoolean(),j.get("mode").getAsInt(),j.get("hz").getAsLong(),j.get("storm").getAsDouble(),j.get("flash").getAsDouble(),j.get("noise").getAsDouble(),System.nanoTime(),j.has("pitch")?j.get("pitch").getAsInt():700,j.has("bandwidth")?j.get("bandwidth").getAsInt():500));return;
+                var j=root.getAsJsonObject();AUDIO.overload=j.has("overload")?j.get("overload").getAsDouble():0;AUDIO.nb=j.has("nb")&&j.get("nb").getAsBoolean();AUDIO.channel(new RadioAudio.Channel(j.get("active").getAsBoolean(),j.get("open").getAsBoolean(),j.has("txNoise")&&j.get("txNoise").getAsBoolean(),j.get("mode").getAsInt(),j.get("hz").getAsLong(),j.get("storm").getAsDouble(),j.get("flash").getAsDouble(),j.get("noise").getAsDouble(),System.nanoTime(),j.has("pitch")?j.get("pitch").getAsInt():700,j.has("bandwidth")?j.get("bandwidth").getAsInt():500));return;
             }
             if(s.op().equals("relay_tail")){AUDIO.relayTail(root.getAsJsonObject().get("frames").getAsInt());return;}
             if(s.op().equals("qso")){if(client.gui.screen() instanceof RadioPanel p)p.updateQso(root.getAsJsonObject());return;}
@@ -68,7 +70,7 @@ public final class HamClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(Packets.ChannelFrame.TYPE,(p,ctx)->{if(ctx.client().gui.screen() instanceof RadioPanel||hasRadio(ctx.client()))AUDIO.play(p);});
         ClientPlayNetworking.registerGlobalReceiver(Packets.Audio.TYPE,(p,ctx)->{if(ctx.client().gui.screen() instanceof RadioPanel||hasRadio(ctx.client()))AUDIO.play(p);});
         ClientPlayNetworking.registerGlobalReceiver(Packets.TailPlay.TYPE,(p,ctx)->AUDIO.tail(p.pcm()));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{WaveVision.stop(client);MeteorVision.clear();AUDIO.stop();AUDIO.overload=0;AUDIO.tap.setActive(false,0,-130);SstvClient.cancel();SstvClient.rxEnabled=false;CwKeyer.arm(false);AntennaPreview.preview=null;SkyCorners.target=null;wasHeld=wasMorse=false;});
+        ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{WaveVision.stop(client);MeteorVision.clear();AUDIO.stop();AUDIO.overload=0;AUDIO.nb=false;AUDIO.tap.setActive(false,0,-130);SstvClient.cancel();SstvClient.rxEnabled=false;CwKeyer.arm(false);AntennaPreview.preview=null;SkyCorners.target=null;wasHeld=wasMorse=false;});
         ClientTickEvents.END_CLIENT_TICK.register(HamClient::tick);
     }
     private static boolean key(Minecraft mc,KeyMapping map){
@@ -127,6 +129,10 @@ public final class HamClient implements ClientModInitializer {
         SstvClient.rxMode=panel==null?-1:panel.sstvRxMode();
         boolean sstv=SstvClient.active;
         boolean cwManualAllowed=panel!=null&&panel.canKey()&&panel.str("mode").equals("CW");
+        int km=cwManualAllowed?panel.num("keyerMode"):0;
+        CwKeyer.keyerMode(km);CwKeyer.paddleWpm=ClientPrefs.cwWpm;
+        CwKeyer.paddleKey(0,cwManualAllowed&&km>0&&key(mc,CW_DIT));
+        CwKeyer.paddleKey(1,cwManualAllowed&&km>0&&key(mc,CW_DAH));
         cwAllowed=cwManualAllowed||CwKeyer.textActive();
         CwKeyer.arm(cwAllowed);
         if(cwManualAllowed){boolean raw=key(mc,CW);if(raw!=cwKeyboard){cwKeyboard=raw;CwKeyer.keyboard(raw);}}
