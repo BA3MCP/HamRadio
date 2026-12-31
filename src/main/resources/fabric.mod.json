@@ -14,7 +14,9 @@
       "radio.HamRadio"
     ],
     "client": [
-      "radio.client.HamClient"
+      "radio.client.HamClient",
+      "radio.tower.rotator.client.TowerRotatorClient",
+      "radio.tower.tracking.client.TowerTrackingClient"
     ]
   },
   "depends": {

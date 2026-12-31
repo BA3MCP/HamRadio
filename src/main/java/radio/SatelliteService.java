@@ -123,6 +123,7 @@ final class SatelliteService {
             if(Meteors.showerNight(clock))m.put("meteorEvent","流星雨");
             else if(meteors.trails().stream().anyMatch(t->t.alive(clock)))m.put("meteorEvent","零星流星");
         }
+        m.put("hf",radio.propagation.HfForecast.of(weather,RadioCatalog.bands,System.currentTimeMillis()/1000));
         m.put("ionoClock",clock);
         m.put("ionoScale",RadioCatalog.distanceScale);
         m.put("ionosphere",String.format(java.util.Locale.ROOT,"F2 层虚高 %.0f km  垂直临界频率 %.2f MHz",weather.height()/1000,weather.criticalMHz()));

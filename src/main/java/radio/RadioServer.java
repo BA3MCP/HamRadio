@@ -17,6 +17,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import radio.RadioCatalog.*;
+import radio.tower.rotator.TowerRotatorBlockEntity;
 import radio.audio.ChannelRules;
 import java.nio.file.*;
 import java.io.IOException;
@@ -77,14 +78,24 @@ final class RadioServer {
         Device.Link fixedLink(long hz,boolean tx){
             if(device==null||device.burnt)return null;
             var b=RadioCatalog.band(hz);Device.Link best=null;int priority=-1;for(var x:device.radioLinks()){
-                Device ant=Device.peer(level(),x);if(ant==null||!ant.antennaEndpoint()||ant.burnt||!ant.enabled||ant.antenna()&&!ant.antennaClear||!ant.acceptsBand(b))continue;
+                Device ant=Device.peer(level(),x);
+                if(ant==null){
+                    var rot=TowerB2Bridge.rotatorForLink(level(),x);
+                    if(rot==null)continue;
+                    rot.refreshTower(level(),false);
+                    if(!rot.enabled()||!rot.structureOk()||rot.antennaType()==null||!rot.antennaType().acceptsBand(b)||!TowerB2Bridge.portAllows(device,x,b,tx))continue;
+                    if(1>priority){best=x;priority=1;}
+                    continue;
+                }
+                if(!ant.antennaEndpoint()||ant.burnt||!ant.enabled||ant.antenna()&&!ant.antennaClear||!ant.acceptsBand(b))continue;
                 if(!RadioPorts.accepts(device.kind,x.port(),b,tx))continue;
                 int rank=ant.rotator==null?0:ant.rotator.mode==RotatorControl.Mode.SATELLITE?3:ant.serial.toString().equals(session.rotator)?2:1;
                 if(rank>priority){best=x;priority=rank;}
             }return best;
         }
         Device fixed(){return Device.peer(level(),fixedLink(t.txHz(),true));}
-        TunerMatch.Reflection vector(){Device a=fixed();if(a==null)return null;var b=RadioCatalog.resonant(a.band);if(b==null)return null;
+        TowerRotatorBlockEntity towerRotator(){return device==null?null:TowerB2Bridge.rotatorForLink(level(),fixedLink(t.txHz(),true));}
+        TunerMatch.Reflection vector(){Device a=fixed();if(a==null){var rot=towerRotator();return rot==null?null:TowerB2Bridge.vector(this,rot);}var b=RadioCatalog.resonant(a.band);if(b==null)return null;
             long hz=t.txHz();long resonance=RadioCatalog.antennaGroup(b).equals("UV")&&RadioCatalog.band(hz)!=null?RadioCatalog.band(hz).home():RadioCatalog.geometryFrequency(b,false);
             int count=0;BlockPos root=a.getBlockPos();int ground=0;for(int i=1;i<=12;i++){var q=root.below(i);if(level().getBlockState(q).canOcclude())break;ground++;}
             for(var q:BlockPos.betweenClosed(root.offset(-1,2,-1),root.offset(1,4,1)))if(level().getBlockState(q).is(net.minecraft.world.level.block.Blocks.IRON_BLOCK)||level().getBlockState(q).is(net.minecraft.core.registries.BuiltInRegistries.BLOCK.getValue(net.minecraft.resources.Identifier.withDefaultNamespace("copper_block"))))count++;
@@ -104,21 +115,24 @@ final class RadioServer {
         double swr(){return TunerMatch.swr(reflection());}
         double tunerLimit(){return device==null?0:RadioTuners.limit(model,device.tuner,t.txHz());}
         private boolean tuneMemory(){return device!=null&&device.tuneFrequency>0&&Math.abs(t.txHz()-device.tuneFrequency)<=Math.max(500,device.tuneFrequency/500);}
-        boolean matched(){var a=fixed();double limit=tunerLimit();return a!=null&&limit>0&&tuneMemory()&&a.serial.toString().equals(device.tuneAntenna)&&a.band.equals(device.tuneBand)&&swr()<=limit&&TunerMatch.swr(inputGamma())<=1.5;}
+        boolean matched(){var a=fixed();double limit=tunerLimit();
+            if(a==null){var rot=towerRotator();return rot!=null&&limit>0&&tuneMemory()&&TowerB2Bridge.rotatorMatchesTune(this,rot)&&swr()<=limit&&TunerMatch.swr(inputGamma())<=1.5;}
+            return a!=null&&limit>0&&tuneMemory()&&a.serial.toString().equals(device.tuneAntenna)&&a.band.equals(device.tuneBand)&&swr()<=limit&&TunerMatch.swr(inputGamma())<=1.5;}
         double inputGamma(){var v=vector();if(v==null)return 1;
             if(!tuneMemory()||tunerLimit()<=0)return v.magnitude();
-            var a=fixed();if(a==null||!a.serial.toString().equals(device.tuneAntenna)||!a.band.equals(device.tuneBand)||TunerMatch.swr(v.magnitude())>tunerLimit())return v.magnitude();
+            var a=fixed();boolean mem=a!=null?a.serial.toString().equals(device.tuneAntenna)&&a.band.equals(device.tuneBand):TowerB2Bridge.rotatorMatchesTune(this,towerRotator());
+            if(!mem||TunerMatch.swr(v.magnitude())>tunerLimit())return v.magnitude();
             return device.vectorMatch?v.referencedTo(new TunerMatch.Reflection(device.matchRe,device.matchIm)).magnitude():Math.min(1,Math.abs(v.magnitude()-device.matchGamma)+.021);
         }
         boolean permittedTx(){long hz=t.txHz();if(!model.allowed(hz,t.currentMode())||site(hz,true)==null||!hasPower(1))return false;
             return RadioTuners.couplerAllows(RadioCatalog.hf(hz),matched(),RadioCatalog.hf(hz)?swr():1);}
         boolean tune(){
             if(device==null||tunerLimit()<=0||!model.allowed(t.txHz(),t.mode)){session.tuneState="当前频率无可用天调";return false;}
-            var a=fixed();var v=vector();if(a==null||v==null){session.tuneState="未接兼容天线";return false;}
+            var a=fixed();var rot=a==null?towerRotator():null;var v=vector();if((a==null&&rot==null)||v==null){session.tuneState="未接兼容天线";return false;}
             if(!consume(3)){session.tuneState="供电不足";return false;}
             session.tuneUntil=level().getGameTime()+40;
             if(TunerMatch.swr(v.magnitude())>tunerLimit()){device.clearMatch();device.setChanged();session.tuneState="匹配失败：超出范围";return false;}
-            device.tuneFrequency=t.txHz();device.tuneBand=a.band;device.tuneAntenna=a.serial.toString();device.matchGamma=v.magnitude();device.matchRe=v.re();device.matchIm=v.im();device.vectorMatch=true;device.setChanged();session.tuneState="匹配成功";return true;
+            device.tuneFrequency=t.txHz();device.tuneBand=a!=null?a.band:RadioCatalog.band(t.txHz()).name();device.tuneAntenna=a!=null?a.serial.toString():rot.serial().toString();device.matchGamma=v.magnitude();device.matchRe=v.re();device.matchIm=v.im();device.vectorMatch=true;device.setChanged();session.tuneState="匹配成功";return true;
         }
         void meter(Map<String,Object> x){
             long now=level().getGameTime();boolean tuning=session.tuneUntil>now;
@@ -152,7 +166,7 @@ final class RadioServer {
         Site site(long hz,boolean tx){
             Band b=RadioCatalog.band(hz);
             if(device==null){String a=GearItems.ant(stack);return RadioCatalog.compatibleAntenna(a,b)?new Site(player.getEyePosition(),player.getViewVector(1),a,0,hz):null;}
-            Device.Link cable=fixedLink(hz,tx);Device other=Device.peer(level(),cable);if(other==null)return null;
+            Device.Link cable=fixedLink(hz,tx);Device other=Device.peer(level(),cable);if(other==null)return TowerB2Bridge.site(this,cable,hz);
             if(other.rotator!=null){
                 var pose=other.rotator.actual;
                 var feed=pose.transform(RotatorGeometry.feed(other.antennaHz));
@@ -266,6 +280,7 @@ final class RadioServer {
         boolean autoReplyEnabled(){return !Boolean.FALSE.equals(ft8AutoReply);}
     }
     static void config(){
+        radio.propagation.LiveSpaceWeather.ensure();
         Path p=noiseConfig();Gson g=new GsonBuilder().setPrettyPrinting().create();
         try {if(!Files.exists(p)){Files.createDirectories(p.getParent());Files.writeString(p,g.toJson(new Config(25,RadioCatalog.DEFAULT_BANDS,true,null,null,null,true,true,false,ReceiverNoise.DEFAULT,true,true)));return;}
             Config c=g.fromJson(Files.readString(p),Config.class);if(c!=null&&Double.isFinite(c.distanceScale)&&c.distanceScale>=1&&c.distanceScale<=10000)RadioCatalog.distanceScale=c.distanceScale;
