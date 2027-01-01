@@ -25,8 +25,40 @@ final class RotatorControl {
     void park(double az){actual=new Aim(az,0);target=actual;}
     static boolean above(double elevation){return Double.isFinite(elevation)&&elevation>0;}
     void stop(String reason){mode=Mode.MANUAL;pathAvailable=true;target=actual;destination=null;satellite=0;status=reason;}
-    CompoundTag tag(){var t=new CompoundTag();t.putDouble("az",actual.az());t.putDouble("el",actual.el());t.putBoolean("moon_preaim",moonPreaim);t.putDouble("moon_off_az",moonOffAz);t.putDouble("moon_off_el",moonOffEl);return t;}
-    void load(CompoundTag t){actual=new Aim(RotatorGeometry.wrap(t.getDoubleOr("az",0)),Math.clamp(t.getDoubleOr("el",0),RotatorGeometry.MIN,RotatorGeometry.MAX));target=actual;moonPreaim=t.getBooleanOr("moon_preaim",true);moonOffAz=Math.clamp(t.getDoubleOr("moon_off_az",0),-45,45);moonOffEl=Math.clamp(t.getDoubleOr("moon_off_el",0),-30,30);}
+    CompoundTag tag(){
+        var t=new CompoundTag();
+        t.putDouble("az",actual.az());t.putDouble("el",actual.el());
+        t.putBoolean("moon_preaim",moonPreaim);t.putDouble("moon_off_az",moonOffAz);t.putDouble("moon_off_el",moonOffEl);
+        // Persist the tracking state itself: chunk unload/reload (or a server restart) used to silently
+        // revert the rotator to MANUAL with target=actual, so tracking never resumed after the player
+        // returned. The panel's highlighted tracking button is client-side UI only, which made the
+        // antenna look "stuck" while the UI claimed it was still tracking.
+        t.putString("mode",mode.name());
+        t.putDouble("target_az",target.az());t.putDouble("target_el",target.el());
+        t.putInt("satellite",satellite);
+        if(destination!=null)t.putLong("destination",destination.asLong());
+        return t;
+    }
+    void load(CompoundTag t){
+        actual=new Aim(RotatorGeometry.wrap(t.getDoubleOr("az",0)),Math.clamp(t.getDoubleOr("el",0),RotatorGeometry.MIN,RotatorGeometry.MAX));
+        moonPreaim=t.getBooleanOr("moon_preaim",true);
+        moonOffAz=Math.clamp(t.getDoubleOr("moon_off_az",0),-45,45);
+        moonOffEl=Math.clamp(t.getDoubleOr("moon_off_el",0),-30,30);
+        Mode m=Mode.MANUAL;
+        try{m=Mode.valueOf(t.getStringOr("mode","MANUAL"));}catch(IllegalArgumentException ignored){}
+        mode=m;
+        target=new Aim(RotatorGeometry.wrap(t.getDoubleOr("target_az",actual.az())),Math.clamp(t.getDoubleOr("target_el",actual.el()),RotatorGeometry.MIN,RotatorGeometry.MAX));
+        satellite=Math.max(0,t.getIntOr("satellite",0));
+        long dpos=t.getLongOr("destination",0);
+        destination=dpos!=0?BlockPos.of(dpos):null;
+        pathAvailable=m==Mode.SKY||m==Mode.GROUND?false:true;
+        status=switch(m){
+            case MOON->target.el()>0?"正在对月跟踪":"月球跟踪已恢复，等待月升";
+            case SATELLITE->"正在跟踪";
+            case SKY,GROUND->"正在重新计算指向";
+            case MANUAL->actual.equals(target)?"已到位":"转动中";
+        };
+    }
     static Vec3 at(Device d){return Vec3.atBottomCenterOf(d.getBlockPos()).add(0,RotatorGeometry.pivot(d.kind,d.antennaHz,d.rotator!=null?d.rotator.actual:null),0);}
     static Vec3 axis(Aim a){var q=a.axis();return new Vec3(q.x(),q.y(),q.z());}
     static Device station(ServerLevel l,Device d){for(Device x:d.controlNeighborsThroughSwitch(l)){if(x!=null&&x.radio()&&!x.kind.equals("repeater"))return x;}return null;}

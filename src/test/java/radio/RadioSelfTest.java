@@ -271,6 +271,15 @@ public final class RadioSelfTest {
         for(var sat:SatelliteService.CATALOG){var up=RadioCatalog.band(sat.up());var down=RadioCatalog.band(sat.down());require(RadioCatalog.antennaTuned(RotatorGeometry.KIND,RadioCatalog.band(v2),up)&&RadioCatalog.antennaTuned(RotatorGeometry.KIND,RadioCatalog.band(v2),down),"current satellite bands and dual band fit "+sat.name());}
         require(RotatorGeometry.elements(h20).stream().filter(e->e.material().equals("silver")).count()==3&&RotatorGeometry.elements(v2).size()==7,"HF three elements and separate V/U arrays");
         require(!RotatorControl.above(0)&&!RotatorControl.above(-.001)&&RotatorControl.above(.001),"stop at horizon");
+        var rotPersist=new RotatorControl();
+        rotPersist.mode=RotatorControl.Mode.MOON;rotPersist.target=new RotatorGeometry.Aim(123.4,45.6);rotPersist.satellite=42;
+        var rotRestored=new RotatorControl();rotRestored.load(rotPersist.tag());
+        require(rotRestored.mode==RotatorControl.Mode.MOON&&rotRestored.satellite==42&&Math.abs(rotRestored.target.az()-123.4)<1e-9&&Math.abs(rotRestored.target.el()-45.6)<1e-9,"rotator tracking mode, target and satellite survive save/load");
+        var rotSky=new RotatorControl();rotSky.mode=RotatorControl.Mode.SKY;rotSky.target=new RotatorGeometry.Aim(10,20);rotSky.destination=new net.minecraft.core.BlockPos(1,2,3);
+        var rotSky2=new RotatorControl();rotSky2.load(rotSky.tag());
+        require(rotSky2.mode==RotatorControl.Mode.SKY&&rotSky2.destination!=null&&rotSky2.destination.getX()==1&&rotSky2.destination.getZ()==3&&!rotSky2.pathAvailable,"rotator sky/ground destination persisted and path recomputation forced");
+        var rotLegacy=new RotatorControl();rotLegacy.load(new net.minecraft.nbt.CompoundTag());
+        require(rotLegacy.mode==RotatorControl.Mode.MANUAL&&Math.abs(rotLegacy.actual.az()-0)<1e-9&&rotLegacy.status.equals("已到位"),"legacy rotator tag without mode key defaults to manual");
         var skyPath=RotatorPropagation.solve(7.1,850_000,true,false);
         require(skyPath!=null&&Math.abs(RotatorPropagation.landing(7.1,skyPath.el(),true,false)-850_000)<.1,"automatic target angle and manual sky landing agree");
         require(RotatorPropagation.landing(7.1,skyPath.el()+8,true,false)<850_000&&RotatorPropagation.focus(1)>RotatorPropagation.focus(.45)+20,"tilt changes sky footprint and gain");
