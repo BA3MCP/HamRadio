@@ -178,6 +178,8 @@ public final class Device extends BlockEntity {
     String tuneAntenna="",tuneBand="";
     void clearMatch(){tuneFrequency=0;matchGamma=-1;vectorMatch=false;tuneBand="";tuneAntenna="";}
     public boolean isRoot(){return primary();}
+    /** Public read-only view of the device serial (used by the client renderer as a stable cache key). */
+    public java.util.UUID serial(){return serial;}
     void refreshAntenna(boolean update){
         if(!(level instanceof ServerLevel l)||!antenna()||!primary())return;
         DeviceBlock block=(DeviceBlock)getBlockState().getBlock();var b=AntennaPlacement.band(band);boolean tuned=b!=null&&RadioCatalog.compatibleAntenna(kind,b);
