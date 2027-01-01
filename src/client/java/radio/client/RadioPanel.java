@@ -122,9 +122,18 @@ final class RadioPanel extends Screen {
                 button("仰角-0.5°",160,129,72,16,()->send("fixed_nudge","0 -0.5"));
                 button("仰角+0.5°",236,129,72,16,()->send("fixed_nudge","0 0.5"));
             }else if(bool("rotDevice")){
+                // Manual aiming parity with fixed antennas: without this the rotator panel offered no way
+                // to command an immediate, visible swing, so a waiting/parked rotator read as "fixed".
+                field("方位 仰角（例如 45 30）",8,82,w-120,20);
+                button("应用角度",w-104,82,96,18,()->send("rot_manual",input.getValue()));
                 button("对月跟踪",8,107,76,18,()->send("rot_moon",""));
                 button("停止运动",90,107,66,18,()->send("rot_stop",""));
                 if(bool("polarSwitch"))button("预指月出:"+(bool("moonPreaim")?"开":"关"),162,107,Math.min(110,w-170),18,()->send("rot_moon_preaim",""));
+                int nw=(w-16)/4-2;
+                button("方位-0.5°",8,129,nw,16,()->send("rot_manual",wrapDeg(real("rotAz")-0.5)+" "+clampEl(real("rotEl"))));
+                button("方位+0.5°",10+nw,129,nw,16,()->send("rot_manual",wrapDeg(real("rotAz")+0.5)+" "+clampEl(real("rotEl"))));
+                button("仰角-0.5°",12+2*nw,129,nw,16,()->send("rot_manual",wrapDeg(real("rotAz"))+" "+clampEl(real("rotEl")-0.5)));
+                button("仰角+0.5°",14+3*nw,129,nw,16,()->send("rot_manual",wrapDeg(real("rotAz"))+" "+clampEl(real("rotEl")+0.5)));
             }
             if(bool("coaxSwitch")){
                 for(int i=0;i<4;i++){final int ch=i;String lbl=(num("switchCh")==i?"▶ ":"")+("ABCD".charAt(i));button(lbl,8+i*((w-16)/4),107,(w-16)/4-2,18,()->send("sw_sel",Integer.toString(ch)));}
@@ -326,6 +335,8 @@ final class RadioPanel extends Screen {
     @Override public void removed(){releaseWaterfallTexture();SstvClient.rxEnabled=SstvClient.rxWanted;CwKeyer.arm(false);HamClient.AUDIO.stop();super.removed();}
     @Override public void extractBackground(GuiGraphicsExtractor g,int mx,int my,float f){g.fill(0,0,width,height,0xaf080e18);}
     void text(GuiGraphicsExtractor g,String value,int x,int y,int color){g.text(font,font.plainSubstrByWidth(value,Math.max(0,w-x-4)),left+x,top+y,color,false);}
+    private static double wrapDeg(double a){return (a%360+360)%360;}
+    private static double clampEl(double e){return Math.clamp(e,-10,95);}
     void fill(GuiGraphicsExtractor g,int x,int y,int x2,int y2,int color){if(x2>x&&y2>y)g.fill(left+x,top+y,left+x2,top+y2,color);}
     @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float f){
         fill(g,0,0,w,h,0xff171f2b);fill(g,0,0,w,3,0xff39a3ba);fill(g,5,22,w-5,40,0xff101824);
@@ -343,7 +354,7 @@ final class RadioPanel extends Screen {
             }
             if(bool("fixedAim"))text(g,"0° 北、90° 东；「对月指向」一次对月，±0.5° 按钮微调；固定天线需自行跟踪月升落",8,149,0xffa9dfeb);
             if(bool("polarSwitch")&&bool("moonUp"))text(g,String.format(Locale.ROOT,"当前月亮：方位 %.1f°  仰角 %.1f°  %s",real("moonAz"),real("moonEl"),str("moonPhaseName")),8,161,0xffd6c38a);
-            if(!bool("fixedAim")&&bool("rotDevice"))text(g,font.plainSubstrByWidth(str("rotStatus")+(data.has("moonPreaim")?"（预指月出 "+(bool("moonPreaim")?"开":"关")+"）":""),w-16),8,145,0xffa8d6de);
+            if(!bool("fixedAim")&&bool("rotDevice"))text(g,font.plainSubstrByWidth((data.has("rotAz")?String.format(Locale.ROOT,"实际 %.1f° / %+.1f°  →  ",real("rotAz"),real("rotEl")):"")+str("rotStatus")+(data.has("moonPreaim")?"（预指月出 "+(bool("moonPreaim")?"开":"关")+"）":""),w-16),8,145,0xffa8d6de);
             if(bool("coaxSwitch")){
                 text(g,"无源同轴开关：当前导通 通道 "+("ABCD".charAt(Math.clamp(num("switchCh"),0,3))+"　插损约 0.15 dB"),8,68,0xffd6c38a);
                 text(g,str("inInfo"),8,84,bool("inConnected")?0xff93f2ac:0xffffa76d);

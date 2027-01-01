@@ -506,7 +506,7 @@ final class RadioServer {
             if(d.antennaEndpoint()){x.put("band",d.band);x.put("droop",d.radialDroop);x.put("bands",RadioCatalog.bands.stream().filter(d::canRetune).map(Band::name).toList());x.put("facing",d.facing().getName());x.put("rotDevice",d.rotator!=null);
                 x.put("fixedAim",FixedAiming.supports(d.kind));x.put("fixedAz",d.fixedAim().az());x.put("fixedEl",d.fixedAim().el());
                 x.put("integralRod",WeatherPhysics.integralProtection(d.kind));
-                x.put("polarMode",d.polarMode);x.put("polarLabel",YagiDesign.polarLabel(d.polarMode));x.put("polarSwitch",YagiDesign.isKind(d.kind));if(d.rotator!=null){x.put("rotStatus",d.rotator.status);x.put("moonPreaim",d.rotator.moonPreaim);x.put("moonOffAz",d.rotator.moonOffAz);x.put("moonOffEl",d.rotator.moonOffEl);}}
+                x.put("polarMode",d.polarMode);x.put("polarLabel",YagiDesign.polarLabel(d.polarMode));x.put("polarSwitch",YagiDesign.isKind(d.kind));if(d.rotator!=null){x.put("rotStatus",d.rotator.status);x.put("rotAz",d.rotator.actual.az());x.put("rotEl",d.rotator.actual.el());x.put("moonPreaim",d.rotator.moonPreaim);x.put("moonOffAz",d.rotator.moonOffAz);x.put("moonOffEl",d.rotator.moonOffEl);}}
             if(d.kind.equals("coax_selector")){
                 x.put("coaxSwitch",true);x.put("switchCh",d.switchCh);
                 String[] slotLines={"A：未接天线","B：未接天线","C：未接天线","D：未接天线"};
