@@ -1,16 +1,19 @@
 {
-  "variants": {
-    "facing=north,part=0": {
-      "model": "hamradio:block/empty"
-    },
-    "facing=east,part=0": {
-      "model": "hamradio:block/empty"
-    },
-    "facing=south,part=0": {
-      "model": "hamradio:block/empty"
-    },
-    "facing=west,part=0": {
-      "model": "hamradio:block/empty"
-    }
+ "variants": {
+  "facing=north,part=0": {
+   "model": "hamradio:block/beacon_tx"
+  },
+  "facing=east,part=0": {
+   "model": "hamradio:block/beacon_tx",
+   "y": 90
+  },
+  "facing=south,part=0": {
+   "model": "hamradio:block/beacon_tx",
+   "y": 180
+  },
+  "facing=west,part=0": {
+   "model": "hamradio:block/beacon_tx",
+   "y": 270
   }
+ }
 }

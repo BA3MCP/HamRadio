@@ -1,16 +1,19 @@
 {
-  "variants": {
-    "facing=north,part=0": {
-      "model": "hamradio:block/empty"
-    },
-    "facing=east,part=0": {
-      "model": "hamradio:block/empty"
-    },
-    "facing=south,part=0": {
-      "model": "hamradio:block/empty"
-    },
-    "facing=west,part=0": {
-      "model": "hamradio:block/empty"
-    }
+ "variants": {
+  "facing=north,part=0": {
+   "model": "hamradio:block/radio_telescope"
+  },
+  "facing=east,part=0": {
+   "model": "hamradio:block/radio_telescope",
+   "y": 90
+  },
+  "facing=south,part=0": {
+   "model": "hamradio:block/radio_telescope",
+   "y": 180
+  },
+  "facing=west,part=0": {
+   "model": "hamradio:block/radio_telescope",
+   "y": 270
   }
+ }
 }

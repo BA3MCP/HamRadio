@@ -894,6 +894,7 @@ final class RadioServer {
     }
     static void tick(MinecraftServer server){
         AuroraService.tick(server);Radiosonde.tick(server);
+        if(server.getTickCount()%100==0)Radiosonde.broadcast(server);
         SatelliteService.refresh(SatelliteService.utc());
         for(var level:server.getAllLevels())AprsChannel.tick(level);
         for(var p:server.getPlayerList().getPlayers()){

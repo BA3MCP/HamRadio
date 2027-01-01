@@ -1,7 +1,7 @@
 {
  "textures": {
-  "0": "hamradio:block/gear/battery",
-  "particle": "#0"
+  "t": "hamradio:block/beacon_tx",
+  "particle": "#t"
  },
  "elements": [
   {
@@ -12,7 +12,7 @@
    ],
    "to": [
     14,
-    10,
+    11,
     14
    ],
    "faces": {
@@ -23,7 +23,7 @@
       16,
       16
      ],
-     "texture": "#0"
+     "texture": "#t"
     },
     "east": {
      "uv": [
@@ -32,7 +32,7 @@
       16,
       16
      ],
-     "texture": "#0"
+     "texture": "#t"
     },
     "south": {
      "uv": [
@@ -41,7 +41,7 @@
       16,
       16
      ],
-     "texture": "#0"
+     "texture": "#t"
     },
     "west": {
      "uv": [
@@ -50,7 +50,7 @@
       16,
       16
      ],
-     "texture": "#0"
+     "texture": "#t"
     },
     "up": {
      "uv": [
@@ -59,7 +59,7 @@
       16,
       16
      ],
-     "texture": "#0"
+     "texture": "#t"
     },
     "down": {
      "uv": [
@@ -68,7 +68,75 @@
       16,
       16
      ],
-     "texture": "#0"
+     "texture": "#t"
+    }
+   }
+  },
+  {
+   "from": [
+    7,
+    11,
+    7
+   ],
+   "to": [
+    9,
+    22,
+    9
+   ],
+   "faces": {
+    "north": {
+     "uv": [
+      6,
+      0,
+      9,
+      16
+     ],
+     "texture": "#t"
+    },
+    "east": {
+     "uv": [
+      6,
+      0,
+      9,
+      16
+     ],
+     "texture": "#t"
+    },
+    "south": {
+     "uv": [
+      6,
+      0,
+      9,
+      16
+     ],
+     "texture": "#t"
+    },
+    "west": {
+     "uv": [
+      6,
+      0,
+      9,
+      16
+     ],
+     "texture": "#t"
+    },
+    "up": {
+     "uv": [
+      6,
+      0,
+      9,
+      16
+     ],
+     "texture": "#t"
+    },
+    "down": {
+     "uv": [
+      6,
+      0,
+      9,
+      16
+     ],
+     "texture": "#t"
     }
    }
   }
