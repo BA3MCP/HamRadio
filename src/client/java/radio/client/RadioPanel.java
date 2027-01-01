@@ -12,7 +12,7 @@ import java.util.*;
 
 final class RadioPanel extends Screen {
     private JsonObject data;
-    private EditBox input,gridInput;
+    private EditBox input,gridInput,beaconFreqBox,beaconMsgBox,bcastHzBox;
     private String cwDraft="";
     private JsonObject qsoData;
     private int qsoPage;private long qsoWheelAt;
@@ -97,7 +97,7 @@ final class RadioPanel extends Screen {
     }
     @Override protected void init(){listenSstv=SstvClient.rxWanted;rebuild();}
     private void rebuild(){
-        clearWidgets();input=null;gridInput=null; w=Math.min(width-12,470);h=Math.min(height-10,285);left=(width-w)/2;top=(height-h)/2;
+        clearWidgets();input=null;gridInput=null;beaconFreqBox=null;beaconMsgBox=null;bcastHzBox=null; w=Math.min(width-12,470);h=Math.min(height-10,285);left=(width-w)/2;top=(height-h)/2;
         button("×",w-22,4,17,16,this::onClose);
         if(str("kind").equals("repeater")){
             field("输入频率（MHz）或 CTCSS（Hz）",8,71,w-16,20);
@@ -112,6 +112,23 @@ final class RadioPanel extends Screen {
 
             }
             if(bool("polarSwitch"))button("极化："+str("polarLabel"),224,42,w-232,18,()->send("ant_polar",""));
+            // EXHAM 玩法设备的输入控件：必须在 rebuild（widget 创建阶段）而非每帧渲染中创建，
+            // 否则 EditBox 每帧重建、焦点即失——表现为"输入不了频率"。
+            if(str("kind").equals("beacon_tx")){
+                field("频率（Hz 或波段名）",8,76,w-16,20);beaconFreqBox=input;
+                button("应用频率",8,98,80,16,()->send("beacon_hz",beaconFreqBox.getValue()));
+                field("报文（≤40 字）",8,130,w-16,40);beaconMsgBox=input;
+                button("应用报文",8,152,80,16,()->send("beacon_msg",beaconMsgBox.getValue()));
+            }
+            if(str("kind").equals("broadcast_station")){
+                field("频率（Hz 或波段名）",8,76,w-16,20);bcastHzBox=input;
+                button("应用频率",8,98,80,16,()->send("bcast_hz",bcastHzBox.getValue()));
+                button("取出唱片",8,131,100,17,()->send("bcast_disc",""));
+            }
+            if(str("kind").equals("radio_telescope")){
+                int prog=num("obsProgress");
+                button(prog>0?"停止观测":"开始观测（10 秒 · 耗电）",8,92,140,17,()->send(prog>0?"stop_observe":"observe",""));
+            }
             if(bool("fixedAim")){
                 field("方位 仰角　或　目标 X Y Z",8,82,w-16,65);
                 button("应用角度",8,107,82,18,()->send("fixed_angles",input.getValue()));
@@ -350,28 +367,17 @@ final class RadioPanel extends Screen {
         if(!radio()){
             text(g,str("info")+"  "+(bool("on")?"启用":"关闭")+"  "+(bool("shared")?"公开":"仅所有者")+" "+str("facing"),8,27,0xff8ad8b5);
             if(str("kind").equals("beacon_tx")){
-                text(g,"信标频率：",8,66,0xffa9dfeb);
-                field("频率（Hz 或波段名）",8,76,w-16,20);
-                var fFreq=input;
-                button("应用频率",8,98,80,16,()->send("beacon_hz",fFreq.getValue()));
+                text(g,"信标频率（输入后点应用）：",8,66,0xffa9dfeb);
                 text(g,"信标报文（≤40 字，场强仪可见）：",8,120,0xffa9dfeb);
-                field("报文",8,130,w-16,40);
-                var fMsg=input;
-                button("应用报文",8,152,80,16,()->send("beacon_msg",fMsg.getValue()));
             }
             if(str("kind").equals("broadcast_station")){
-                text(g,"广播频率：",8,66,0xffa9dfeb);
-                field("频率（Hz 或波段名）",8,76,w-16,20);
-                var fFreq=input;
-                button("应用频率",8,98,80,16,()->send("bcast_hz",fFreq.getValue()));
+                text(g,"广播频率（输入后点应用）：",8,66,0xffa9dfeb);
                 text(g,"手持音乐唱片右键本方块放入；点下方按钮取回。",8,120,0xff9adbbd);
-                button("取出唱片",8,131,100,17,()->send("bcast_disc",""));
             }
             if(str("kind").equals("radio_telescope")){
                 int prog=num("obsProgress"),tot=Math.max(1,num("obsTotal"));
                 text(g,"深空观测："+(prog>0?"进行中 "+prog*100/tot+"%":"待机"),8,66,0xffa9dfeb);
                 text(g,"已发现脉冲星："+String.join("、",list("discovered")),8,79,0xffd6c38a);
-                button(prog>0?"停止观测":"开始观测（10 秒 · 耗电）",8,92,140,17,()->send(prog>0?"stop_observe":"observe",""));
                 var spec=str("deepSpec");
                 if(!spec.isEmpty()){int gx=8,gy=114;for(int i=0;i<spec.length();i++){int v=spec.charAt(i)-'0';int bh=Math.clamp(v,0,10);g.fill(gx+i*6,gy+60-bh*6,gx+i*6+4,gy+60,v>=8?0xff59d8ff:0xff2d6f96);}}
             }

@@ -1,6 +1,6 @@
 {
  "parent": "minecraft:item/generated",
  "textures": {
-  "layer0": "hamradio:block/space_screen"
+  "layer0": "hamradio:block/gear/space_screen_display"
  }
 }

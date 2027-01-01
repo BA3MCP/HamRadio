@@ -68,16 +68,34 @@ final class VnaScreen extends Screen {
             prevX = x;
             prevY = y;
         }
-        // 全点数值表（右侧一列，最多 8 行）
-        int tx = left + w - 96;
-        g.text(font, "频率 MHz  驻波", tx, gy + 2, 0xff5f88a0, false);
+        // 全点数值表（右侧一列，最多 8 行）：现实 VNA 读数——频率、SWR、R(Ω)、X(Ω)
+        int tx = left + w - 148;
+        g.text(font, "频率 MHz   SWR    RΩ     XΩ", tx, gy + 2, 0xff5f88a0, false);
         int step = Math.max(1, points.size() / 8);
         for (int i = 0, row = 0; i < points.size() && row < 8; i += step, row++) {
             JsonArray p = points.get(i).getAsJsonArray();
-            g.text(font, String.format(Locale.ROOT, "%8.3f  %4.2f", p.get(0).getAsDouble(), p.get(1).getAsDouble()),
+            double re = p.size() > 2 ? p.get(2).getAsDouble() : 50;
+            double im = p.size() > 3 ? p.get(3).getAsDouble() : 0;
+            g.text(font, String.format(Locale.ROOT, "%7.3f  %4.2f  %5.1f  %+6.1f",
+                    p.get(0).getAsDouble(), p.get(1).getAsDouble(), re, im),
                     tx, gy + 14 + row * 11, 0xffa8c6d6, false);
         }
-        g.text(font, "矢量网络分析仪：横轴覆盖谐振点 ±10%，右表为抽样数值；驻波 ≤2 建议直接发射。", left + 9, top + h - 10, 0xff7fa0b5, false);
+        // 谐振点阻抗读数（现实 VNA 的光标读数）
+        if (!points.isEmpty()) {
+            JsonArray bestPt = null;
+            for (var e : points) {
+                var p = e.getAsJsonArray();
+                if (bestPt == null || Math.abs(p.get(0).getAsDouble() - data.get("bestMhz").getAsDouble())
+                        < Math.abs(bestPt.get(0).getAsDouble() - data.get("bestMhz").getAsDouble())) bestPt = p;
+            }
+            if (bestPt != null && bestPt.size() > 3) {
+                double re = bestPt.get(2).getAsDouble(), im = bestPt.get(3).getAsDouble();
+                g.text(font, String.format(Locale.ROOT, "光标 @ %.3f MHz：Z = %.1f %+.1fj Ω   |Z| = %.1f Ω",
+                        bestPt.get(0).getAsDouble(), re, im, Math.hypot(re, im)),
+                        left + 9, top + 33, 0xffd6c38a, false);
+            }
+        }
+        g.text(font, "矢量网络分析仪：横轴覆盖谐振点 ±10%，右表为 R+jX 阻抗抽样；驻波 ≤2 建议直接发射。", left + 9, top + h - 10, 0xff7fa0b5, false);
     }
 
     private static int swrY(double swr, int gy, int gh) {
