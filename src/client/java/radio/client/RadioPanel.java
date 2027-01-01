@@ -314,9 +314,10 @@ final class RadioPanel extends Screen {
             viewOffset=Math.clamp(viewOffset+(vertical<0?1:-1),0,Math.max(0,n-page));return true;
         }return super.mouseScrolled(x,y,horizontal,vertical);
     }
-    private void field(String title,int x,int y,int width,int cap){input=addRenderableWidget(new EditBox(font,left+x,top+y,width,18,Component.literal(title)));input.setMaxLength(cap==20?120:cap);input.setHint(Component.literal(title));}
-    private void button(String title,int x,int y,int bw,int bh,Runnable r){if(bw>0)addRenderableWidget(Button.builder(Component.literal(title),b->r.run()).bounds(left+x,top+y,bw,bh).build());}
-    private void buttonTip(String title,int x,int y,int bw,int bh,String tip,Runnable r){if(bw>0)addRenderableWidget(Button.builder(Component.literal(title),b->r.run()).bounds(left+x,top+y,bw,bh).tooltip(Tooltip.create(Component.literal(tip))).build());}
+    // 小窗口/大 GUI 缩放下逻辑分辨率会很小：控件越界即裁掉或收窄，保证按钮不压出面板。
+    private void field(String title,int x,int y,int width,int cap){width=Math.min(width,Math.max(10,w-x-2));if(x<0||y<0||x>=w-8||y>=h-14)return;input=addRenderableWidget(new EditBox(font,left+x,top+y,width,18,Component.literal(title)));input.setMaxLength(cap==20?120:cap);input.setHint(Component.literal(title));}
+    private void button(String title,int x,int y,int bw,int bh,Runnable r){bw=Math.min(bw,w-x-2);if(bw<=0||x>=w-4||y>=h-4||y<0)return;addRenderableWidget(Button.builder(Component.literal(title),b->r.run()).bounds(left+x,top+y,Math.min(bw,w-4-x),Math.min(bh,h-2-y)).build());}
+    private void buttonTip(String title,int x,int y,int bw,int bh,String tip,Runnable r){bw=Math.min(bw,w-x-2);if(bw<=0||x>=w-4||y>=h-4||y<0)return;addRenderableWidget(Button.builder(Component.literal(title),b->r.run()).bounds(left+x,top+y,Math.min(bw,w-4-x),Math.min(bh,h-2-y)).tooltip(Tooltip.create(Component.literal(tip))).build());}
     private final radio.EmeHelpers.EchoTracker echoTracker=new radio.EmeHelpers.EchoTracker();
     private int macroSlot=0;
     private String macroText(int i){return str("cwMacro"+Math.clamp(i,0,4));}
@@ -351,7 +352,7 @@ final class RadioPanel extends Screen {
     private void releaseWaterfallTexture(){if(waterfallTex!=null){net.minecraft.client.Minecraft.getInstance().getTextureManager().release(WF_TEX_ID);waterfallTex=null;}}
     @Override public void removed(){releaseWaterfallTexture();SstvClient.rxEnabled=SstvClient.rxWanted;CwKeyer.arm(false);HamClient.AUDIO.stop();super.removed();}
     @Override public void extractBackground(GuiGraphicsExtractor g,int mx,int my,float f){g.fill(0,0,width,height,0xaf080e18);}
-    void text(GuiGraphicsExtractor g,String value,int x,int y,int color){g.text(font,font.plainSubstrByWidth(value,Math.max(0,w-x-4)),left+x,top+y,color,false);}
+    void text(GuiGraphicsExtractor g,String value,int x,int y,int color){if(y<0||y>h-6||x<0||x>=w-4)return;g.text(font,font.plainSubstrByWidth(value,Math.max(0,w-x-4)),left+x,top+y,color,false);}
     private static double wrapDeg(double a){return (a%360+360)%360;}
     private static double clampEl(double e){return Math.clamp(e,-10,95);}
     void fill(GuiGraphicsExtractor g,int x,int y,int x2,int y2,int color){if(x2>x&&y2>y)g.fill(left+x,top+y,left+x2,top+y2,color);}
@@ -379,7 +380,17 @@ final class RadioPanel extends Screen {
                 text(g,"深空观测："+(prog>0?"进行中 "+prog*100/tot+"%":"待机"),8,66,0xffa9dfeb);
                 text(g,"已发现脉冲星："+String.join("、",list("discovered")),8,79,0xffd6c38a);
                 var spec=str("deepSpec");
-                if(!spec.isEmpty()){int gx=8,gy=114;for(int i=0;i<spec.length();i++){int v=spec.charAt(i)-'0';int bh=Math.clamp(v,0,10);g.fill(gx+i*6,gy+60-bh*6,gx+i*6+4,gy+60,v>=8?0xff59d8ff:0xff2d6f96);}}
+                if(!spec.isEmpty()){
+                    // 频谱必须走面板偏移的 fill()：此前直接 g.fill 配面板内坐标，柱子画到了屏幕左上角并压住标题。
+                    // 底边与柱高随面板高度收缩、柱宽随面板宽度收缩（窄屏不溢出）。
+                    int gx=8,base=Math.min(174,Math.max(0,h-6)),maxH=Math.min(60,Math.max(0,base-114));
+                    int bw=w-16>=64*5?4:Math.max(1,(w-16)/64-1);
+                    int step=bw+1;
+                    if(maxH>=12)for(int i=0;i<spec.length();i++){
+                        int v=Math.clamp(spec.charAt(i)-'0',0,10);int bh=Math.round(maxH*v/10f);
+                        fill(g,gx+i*step,base-bh,gx+i*step+bw,base,v>=8?0xff59d8ff:0xff2d6f96);
+                    }
+                }
             }
             if(str("kind").equals("space_screen")){
                 var sp=data.has("space")?data.getAsJsonObject("space"):null;
