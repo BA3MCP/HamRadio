@@ -19,7 +19,7 @@ final class SondeView {
     private static final double SIZE = 2.6;      // billboard 全宽（格）
     private static final double SWAY = 0.35;     // 上下缓摆幅度
 
-    private record Balloon(String call, double x0, double y0, double z0, long start) {}
+    record Balloon(String call, double x0, double y0, double z0, long start, boolean landed) {}
     private record Feed(String dim, List<Balloon> list, long received) {}
 
     private static Feed feed;
@@ -37,7 +37,7 @@ final class SondeView {
                 var o = e.getAsJsonObject();
                 parsed.add(new Balloon(o.get("call").getAsString(),
                         o.get("x0").getAsDouble(), o.get("y0").getAsDouble(), o.get("z0").getAsDouble(),
-                        o.get("start").getAsLong()));
+                        o.get("start").getAsLong(), o.has("landed") && o.get("landed").getAsBoolean()));
             }
             list = List.copyOf(parsed);
         }
@@ -46,6 +46,12 @@ final class SondeView {
     }
 
     static void clear() { feed = null; }
+
+    /** 电台面板「探空」页数据源：当前维度气球快照（含已落地信标，位置由面板按同一公式现算）。 */
+    static List<Balloon> snapshot() {
+        var f = feed;
+        return f == null ? List.of() : f.list();
+    }
 
     private static Feed current() {
         var mc = Minecraft.getInstance();
@@ -65,7 +71,8 @@ final class SondeView {
             ctx.submitNodeCollector().submitCustomGeometry(ctx.poseStack(), RenderTypes.entityCutout(TEX), (matrix, v) -> {
                 for (var b : f.list()) {
                     double t = now - b.start();
-                    if (t < 0 || t >= Radiosonde.FLIGHT_TICKS) continue;
+                    // 已落地信标不再画空中 billboard（气球已炸，探空仪在地面掉落物上）。
+                    if (t < 0 || t >= Radiosonde.FLIGHT_TICKS || b.landed()) continue;
                     var pos = Radiosonde.sounderPosFor(
                             new Radiosonde.Sounder(null, b.call(), f.dim(), b.start(), b.x0(), b.y0(), b.z0(), false), t);
                     // 气球中心 = 轨迹方块中心 + 缓摆

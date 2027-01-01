@@ -29,6 +29,7 @@ public final class AntennaAnalyzer {
             case "gp" -> 8;
             case "uv_antenna" -> 12;
             case "microwave_dish" -> 30;
+            case "helix23" -> 13;
             default -> YagiDesign.isKind(kind) ? 16 : 8;
         };
     }
@@ -95,6 +96,7 @@ public final class AntennaAnalyzer {
             case "gp" -> "GP 地网";
             case "uv_antenna" -> "UV 双段";
             case "microwave_dish" -> "抛物面";
+            case "helix23" -> "螺旋";
             default -> RotatorGeometry.KIND.equals(kind) ? "云台八木" : kind;
         };
     }

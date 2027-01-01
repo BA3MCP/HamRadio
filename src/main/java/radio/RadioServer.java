@@ -277,7 +277,8 @@ final class RadioServer {
         }
         boolean forceGround(){return rotator!=null&&rotator.mode==RotatorControl.Mode.GROUND;}
         boolean forceSky(){return rotator!=null&&rotator.mode==RotatorControl.Mode.SKY;}
-        boolean vertical(){if(YagiDesign.isKind(ant))return polarMode==0;return Set.of("gp","rubber_duck","portable_yagi","uv_antenna","portable_hf").contains(ant)|| (ant.equals("yagi")||rotator!=null)&&!RadioCatalog.hf(hz);}
+        boolean polarSwitchable(){return YagiDesign.isKind(ant)||ant.equals("helix23");}
+        boolean vertical(){if(polarSwitchable())return polarMode==0;return Set.of("gp","rubber_duck","portable_yagi","uv_antenna","portable_hf").contains(ant)|| (ant.equals("yagi")||rotator!=null)&&!RadioCatalog.hf(hz);}
         double axis(Vec3 to){
             if(fixedAim!=null){var side=fixedAim.transform(new AntennaGeometry.Point(-1,0,0));return to.x*side.x()+to.y*side.y()+to.z*side.z();}
             return direction.z*to.x-direction.x*to.z;
@@ -291,7 +292,7 @@ final class RadioServer {
             var pose=fixedAim!=null?fixedAim:rotator!=null?rotator.actual:null;
             Vec3 vector;
             if(pose!=null){
-                boolean vert=YagiDesign.isKind(ant)?polarMode!=1:vertical();
+                boolean vert=polarSwitchable()?polarMode!=1:vertical();
                 var axis=pose.transform(vert?new AntennaGeometry.Point(0,1,0):new AntennaGeometry.Point(1,0,0));
                 vector=new Vec3(axis.x(),axis.y(),axis.z());
             }else if(vertical())vector=new Vec3(0,1,0);
@@ -301,7 +302,7 @@ final class RadioServer {
             return proj.normalize();
         }
         double gain(Vec3 to){
-            if(YagiDesign.isKind(ant)){
+            if(polarSwitchable()){
                 var pose=fixedAim!=null?fixedAim:rotator!=null?rotator.actual:null;
                 Vec3 f=direction.normalize(),r,u;
                 if(pose!=null){
@@ -310,6 +311,7 @@ final class RadioServer {
                 }else{
                     r=new Vec3(0,1,0).cross(f).normalize();u=f.cross(r).normalize();
                 }
+                if(ant.equals("helix23"))return RadioPhysics.helixGain(to.dot(f),polarMode);
                 return YagiDesign.gainAlong(ant,hz,polarMode,to.dot(r),to.dot(u),to.dot(f));
             }
             double c=Math.clamp(direction.dot(to),-1,1);return switch(ant){
@@ -506,7 +508,7 @@ final class RadioServer {
             if(d.antennaEndpoint()){x.put("band",d.band);x.put("droop",d.radialDroop);x.put("bands",RadioCatalog.bands.stream().filter(d::canRetune).map(Band::name).toList());x.put("facing",d.facing().getName());x.put("rotDevice",d.rotator!=null);
                 x.put("fixedAim",FixedAiming.supports(d.kind));x.put("fixedAz",d.fixedAim().az());x.put("fixedEl",d.fixedAim().el());
                 x.put("integralRod",WeatherPhysics.integralProtection(d.kind));
-                x.put("polarMode",d.polarMode);x.put("polarLabel",YagiDesign.polarLabel(d.polarMode));x.put("polarSwitch",YagiDesign.isKind(d.kind));if(d.rotator!=null){x.put("rotStatus",d.rotator.status);x.put("rotAz",d.rotator.actual.az());x.put("rotEl",d.rotator.actual.el());x.put("moonPreaim",d.rotator.moonPreaim);x.put("moonOffAz",d.rotator.moonOffAz);x.put("moonOffEl",d.rotator.moonOffEl);}}
+                x.put("polarMode",d.polarMode);x.put("polarLabel",YagiDesign.polarLabel(d.polarMode));x.put("polarSwitch",YagiDesign.isKind(d.kind)||d.kind.equals("helix23"));if(d.rotator!=null){x.put("rotStatus",d.rotator.status);x.put("rotAz",d.rotator.actual.az());x.put("rotEl",d.rotator.actual.el());x.put("moonPreaim",d.rotator.moonPreaim);x.put("moonOffAz",d.rotator.moonOffAz);x.put("moonOffEl",d.rotator.moonOffEl);}}
             if(d.needsPower()){
                 if(d.kind.equals("beacon_tx")){x.put("beaconHz",d.beaconHz);x.put("beaconMsg",d.beaconMsg);}
                 if(d.kind.equals("broadcast_station")){x.put("bcastHz",d.bcastHz);x.put("disc",d.disc);}
@@ -648,7 +650,7 @@ final class RadioServer {
             }
             send(p,s,"update");return;
         }
-        if(e==null&&d!=null&&YagiDesign.isKind(d.kind)&&c.op().equals("ant_polar")){
+        if(e==null&&d!=null&&(YagiDesign.isKind(d.kind)||d.kind.equals("helix23"))&&c.op().equals("ant_polar")){
             if(d.access(p)&&p.level().mayInteract(p,d.getBlockPos())){d.polarMode=(d.polarMode+1)%4;d.setChanged();d.sync();}
             send(p,s,"update");return;
         }
@@ -1314,8 +1316,9 @@ final class RadioServer {
         for(var s:Radiosonde.ACTIVE.values()){
             if(!s.dim().equals(level.dimension().identifier().toString()))continue;
             double t=level.getGameTime()-s.startTick();
-            var pos=Radiosonde.sounderPosFor(s,t);
-            out.add(new Src(s.call()+"（探空）",Radiosonde.TELEMETRY_HZ,pos.getX()+.5,pos.getY(),pos.getZ()+.5,3));
+            boolean beacon=s.landed()&&t>=Radiosonde.FLIGHT_TICKS;
+            var pos=Radiosonde.sounderPosFor(s,Math.min(t,Radiosonde.FLIGHT_TICKS));
+            out.add(new Src(s.call()+(beacon?"（探空信标）":"（探空）"),Radiosonde.TELEMETRY_HZ,pos.getX()+.5,pos.getY(),pos.getZ()+.5,beacon?1.5:3));
         }
         if(out.isEmpty()){p.sendSystemMessage(Component.literal("[场强仪] 未检测到任何发射源。"));return;}
         out.sort((x,y)->{
@@ -1600,7 +1603,7 @@ final class RadioServer {
         return out;
     }
     static double polarizationLoss(Site src,Site dst,Vec3 ray){
-        if(YagiDesign.isKind(src.ant())||YagiDesign.isKind(dst.ant()))return EmeLink.polarizationLoss(src,dst,ray,0,src.hz/1e6,2.5,false);
+        if(YagiDesign.isKind(src.ant())||YagiDesign.isKind(dst.ant())||src.ant().equals("helix23")||dst.ant().equals("helix23"))return EmeLink.polarizationLoss(src,dst,ray,0,src.hz/1e6,2.5,false);
         if(src.fixedAim==null&&dst.fixedAim==null)return src.vertical()==dst.vertical()?0:18;
         Vec3 a=src.polarization(ray),b=dst.polarization(ray);
         if(a.lengthSqr()<.001||b.lengthSqr()<.001)return 18;

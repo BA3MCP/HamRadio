@@ -46,7 +46,14 @@ public final class Device extends BlockEntity {
     private RotatorGeometry.Aim fixedAim;
     private long clearanceHz;
     private Set<AntennaGeometry.Cell> fixedClearance=Set.of();
-    public RotatorGeometry.Aim fixedAim(){return fixedAim==null?FixedAiming.legacy(facing()):fixedAim;}
+    public RotatorGeometry.Aim fixedAim(){
+        if(fixedAim==null){
+            var legacy=FixedAiming.legacy(facing());
+            // 螺旋天线默认仰角 45°：主要面向卫星上行，水平朝向没有意义。
+            return kind.equals("helix23")?new RotatorGeometry.Aim(legacy.az(),45):legacy;
+        }
+        return fixedAim;
+    }
     public boolean hasFixedAim(){return fixedAim!=null;}
     void setFixedAim(RotatorGeometry.Aim aim,long hz,Set<AntennaGeometry.Cell> cells){
         fixedAim=aim;clearanceHz=hz;fixedClearance=cells;
@@ -215,7 +222,7 @@ public final class Device extends BlockEntity {
     final List<Link> power=new ArrayList<>();
     Link rf;
     public ItemStack docked=ItemStack.EMPTY;
-    Device(BlockPos p,BlockState s){super(HamRadio.DEVICE,p,s);kind=((DeviceBlock)s.getBlock()).kind;rotator=RotatorGeometry.isRotatorFamily(kind)?new RotatorControl():null;polarMode=YagiDesign.isKind(kind)?2:0;var m=RadioCatalog.BY_ID.get(kind);if(m!=null)tuning=new Tuning(m);}
+    Device(BlockPos p,BlockState s){super(HamRadio.DEVICE,p,s);kind=((DeviceBlock)s.getBlock()).kind;rotator=RotatorGeometry.isRotatorFamily(kind)?new RotatorControl():null;polarMode=YagiDesign.isKind(kind)||kind.equals("helix23")?2:0;var m=RadioCatalog.BY_ID.get(kind);if(m!=null)tuning=new Tuning(m);}
     public Direction facing(){return getBlockState().getValue(DeviceBlock.FACING);}
     boolean primary(){return getBlockState().getValue(DeviceBlock.PART)==0;}
     boolean radio(){return tuning!=null;}
@@ -245,7 +252,7 @@ public final class Device extends BlockEntity {
         if(needsPower()){beaconHz=i.getLongOr("beacon_hz",0);beaconMsg=i.getStringOr("beacon_msg","EXPHAM");bcastHz=i.getLongOr("bcast_hz",0);disc=i.getStringOr("disc","");observeTick=Math.clamp(i.getIntOr("observe_tick",0),0,OBS_TOTAL);
             discovered.clear();for(var dt:i.listOrEmpty("discovered",net.minecraft.nbt.CompoundTag.CODEC))try{discovered.add(dt.getStringOr("id",""));}catch(RuntimeException ignored){}}
         tuner=i.getBooleanOr("tuner_installed",false);tuneFrequency=i.getLongOr("tuner_frequency",0);tuneAntenna=i.getStringOr("tuner_antenna","");tuneBand=i.getStringOr("tuner_band","");radialDroop=Math.clamp(i.getDoubleOr("radial_droop",22.5),10,45);
-        polarMode=YagiDesign.isKind(kind)?Math.clamp(i.getIntOr("polar_mode",2),0,3):0;switchCh=Math.clamp(i.getIntOr("switch_ch",0),0,3);
+        polarMode=YagiDesign.isKind(kind)||kind.equals("helix23")?Math.clamp(i.getIntOr("polar_mode",2),0,3):0;switchCh=Math.clamp(i.getIntOr("switch_ch",0),0,3);
         band=i.getStringOr("band",kind.equals("portable_hf")?"20 m":"");moreRf.clear();for(Link x:i.listOrEmpty("additional_rf",Link.CODEC)){if(x.length>0&&moreRf.size()<8)moreRf.add(migrateLink(x,true));} rf=i.read("rf",Link.CODEC).map(x->migrateLink(x,true)).orElse(null);power.clear();for(Link x:i.listOrEmpty("power",Link.CODEC)){if(x.length>0&&power.size()<MAX_LINKS)power.add(migrateLink(x,false));}
         docked=i.read("docked",ItemStack.CODEC).filter(s->s.getItem() instanceof GearItems.Handheld).orElse(ItemStack.EMPTY);
         display=new RadioDisplay(i.getLongOr("screen_a",0),i.getLongOr("screen_b",0));
@@ -257,7 +264,7 @@ public final class Device extends BlockEntity {
         o.putBoolean("shared",shared);o.putBoolean("enabled",enabled);if(kind.equals("coax_selector"))o.putInt("switch_ch",switchCh);o.putString("band",band);if(rf!=null)o.store("rf",Link.CODEC,rf);
         if(rotator!=null)o.store("rotator",CompoundTag.CODEC,rotator.tag());
         if(fixedAim!=null){o.putBoolean("fixed_aim",true);o.putDouble("fixed_az",fixedAim.az());o.putDouble("fixed_el",fixedAim.el());}
-        if(antenna()){o.putLong("antenna_geometry_hz",antennaHz);o.putBoolean("antenna_clear",antennaClear);if(YagiDesign.isKind(kind))o.putInt("polar_mode",polarMode);}
+        if(antenna()){o.putLong("antenna_geometry_hz",antennaHz);o.putBoolean("antenna_clear",antennaClear);if(YagiDesign.isKind(kind)||kind.equals("helix23"))o.putInt("polar_mode",polarMode);}
         if(kind.equals("wind_turbine")){o.putBoolean("rotor_active",rotorActive);o.putLong("rotor_epoch",rotorEpoch);o.putDouble("rotor_angle",rotorAngle);}
         if(needsPower()){o.putLong("beacon_hz",beaconHz);o.putString("beacon_msg",beaconMsg);o.putLong("bcast_hz",bcastHz);o.putString("disc",disc);o.putInt("observe_tick",observeTick);
             if(!discovered.isEmpty()){var dl=o.list("discovered",net.minecraft.nbt.CompoundTag.CODEC);for(var g:discovered){var dt=new net.minecraft.nbt.CompoundTag();dt.putString("id",g);dl.add(dt);}}}

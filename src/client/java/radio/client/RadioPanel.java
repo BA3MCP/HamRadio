@@ -1,11 +1,13 @@
 package radio.client;
 
 import com.google.gson.*;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import radio.RadioCatalog.Mode;
+import radio.Radiosonde;
 import radio.Spectrum;
 import java.math.BigDecimal;
 import java.util.*;
@@ -23,6 +25,7 @@ final class RadioPanel extends Screen {
     private String gridDraft,gridSent;
     private int gridDelay,gridAck;
     private int tab, left, top, w,h, viewOffset, operation;
+    private int sondeSel;
     private boolean lastRadio;
     private String ftOwn="",ftPeer="",ftReport="",ftDxGrid="",ftNotice="";
     private int ftSelected,sstvMode;
@@ -158,13 +161,20 @@ final class RadioPanel extends Screen {
             if(str("kind").equals("gp")||str("kind").equals("uv_antenna"))button("地网下垂角："+real("droop")+"°",188,107,120,18,()->send("gp_droop",""));
             return;
         }
-        String[] tabs={"调谐","电台","信道","报文","SSTV","日志","云台操控","通联"};
-        int slots=bool("rotTab")?8:7;
+        String[] tabs={"调谐","电台","信道","报文","SSTV","日志","云台操控","通联","探空"};
+        int slots=bool("rotTab")?9:8;
         for(int i=0;i<tabs.length;i++){
             if(i==6&&!bool("rotTab"))continue;
-            int slot=(i==7&&!bool("rotTab"))?6:i;
+            int slot=(i==7&&!bool("rotTab"))?6:(i==8&&!bool("rotTab"))?7:i;
             final int k=i;
-            button((tab==i?"• ":"")+tabs[i],8+slot*(w-16)/slots,47,(w-16)/slots-2,17,()->setTab(k));
+            // 9 页签（云台模式）且面板较窄时用缩写，避免按钮文字截断错位。
+            String label=tabs[i];
+            if(i==7&&slots==9&&(w-16)/slots-2<44)label="云台";
+            button((tab==i?"• ":"")+label,8+slot*(w-16)/slots,47,(w-16)/slots-2,17,()->setTab(k));
+        }
+        if(tab==8){
+            var sondes=SondeView.snapshot();
+            if(sondes.size()>1)button("下一气球",8,66,84,17,()->{sondeSel=(sondeSel+1)%sondes.size();});
         }
         if(tab==7){
             button("刷新",8,68,58,17,()->qsoFetch(qsoPage));
@@ -565,9 +575,88 @@ final class RadioPanel extends Screen {
                 if(qsoData.has("notice")&&!qsoData.get("notice").getAsString().isEmpty())
                     text(g,font.plainSubstrByWidth(qsoData.get("notice").getAsString(),w-16),8,h-36,0xff93f2ac);
             }
+        }else if(tab==8){
+            renderSonde(g,cy);
         }
         super.extractRenderState(g,mx,my,f);
         if(toneMenu>0&&tab==2)toneMenuDraw(g);
+    }
+    /** 「探空」页：气球状态 + 高度曲线 + 水平轨迹小地图（数据来自 SondeView 快照，客户端按同一轨迹公式现算）。 */
+    private void renderSonde(GuiGraphicsExtractor g,int cy){
+        var sondes=SondeView.snapshot();
+        if(sondes.isEmpty()){
+            text(g,"当前维度没有升空的探空气球。",8,cy,0xff9adbbd);
+            text(g,"放飞：手持探空仪在干燥陆地右键（水中/雷雨不可放），飞行约 10 分钟。",8,cy+13,0xffa8d6de);
+            text(g,"收听：70 cm 电台调到 434.500 MHz（调谐页底部频率框输入 434.5），「日志」页可见遥测。",8,cy+26,0xffa8d6de);
+            text(g,"落地后探空仪继续发射 20 分钟低功率信标（约 900 格内可收），场强仪可定位回收。",8,cy+39,0xffa8d6de);
+            return;
+        }
+        sondeSel=Math.floorMod(sondeSel,sondes.size());
+        var b=sondes.get(sondeSel);
+        var sounder=new Radiosonde.Sounder(null,b.call(),"",b.start(),b.x0(),b.y0(),b.z0(),b.landed());
+        var mc=Minecraft.getInstance();
+        long now=mc.level==null?0:mc.level.getGameTime();
+        double t=Math.max(0,now-b.start());
+        boolean landed=t>=Radiosonde.FLIGHT_TICKS;
+        double alt=landed?0:Radiosonde.altitude(t);
+        var cur=landed?Radiosonde.landingTrack(sounder):Radiosonde.trackFor(sounder,t);
+        var ld=Radiosonde.landingTrack(sounder);
+        text(g,String.format(Locale.ROOT,"探空气球 %d/%d：%s（%s）",sondeSel+1,sondes.size(),b.call(),landed?"已落地 · 信标":"飞行中"),8,cy,0xff9adbbd);
+        text(g,String.format(Locale.ROOT,"位置 X %.1f Y %.1f Z %.1f  高度 %.0f m  温度 %.1f °C  气压 %.0f hPa",cur[0],cur[1],cur[2],alt,18-alt*0.055,1013-alt*0.12),8,cy+13,0xffd6e4f3);
+        double dist=Math.hypot(ld[0]-b.x0(),ld[2]-b.z0());
+        text(g,String.format(Locale.ROOT,"预计落点 X %.1f Z %.1f（距放飞点直线约 %.0f m）",ld[0],ld[2],dist),8,cy+26,0xffd6c38a);
+        if(landed){
+            double remain=(Radiosonde.FLIGHT_TICKS+Radiosonde.BEACON_TICKS-t)/1200.0;
+            text(g,remain>0?String.format(Locale.ROOT,"低功率信标发射中（约 900 格内可收）· 剩余 %.1f 分钟 · 场强仪可定位",remain)
+                    :"信标已结束：按遥测或场强仪记录的坐标到落点找探空仪掉落物。",8,cy+39,remain>0?0xff93f2ac:0xffd6c38a);
+        }else{
+            text(g,String.format(Locale.ROOT,"飞行进度 %.0f%% · 落地后自动转 20 分钟低功率信标（场强仪可定位回收）",100.0*t/Radiosonde.FLIGHT_TICKS),8,cy+39,0xffa8d6de);
+        }
+        int topY=cy+54,botY=h-16;
+        if(botY-topY<58)return;
+        int mid=w/2;
+        // 左：高度曲线（面积图，256 m 满量程，10 分钟全程）
+        int ax=8,ax2=mid-6,ay=topY+11,ab=botY;
+        fill(g,ax,ay,ax2,ab,0xff0e1822);
+        fill(g,ax,ab-1,ax2,ab,0xff2f6d7d);
+        int n=Math.max(24,ax2-ax);
+        for(int i=0;i<n;i++){
+            double ti=(double)i/(n-1)*Radiosonde.FLIGHT_TICKS;
+            double a=Radiosonde.altitude(ti);
+            int x=ax+i*(ax2-ax)/(n-1),nx=ax+Math.min(ax2-ax,(i+1)*(ax2-ax)/(n-1));
+            int y=(int)Math.round(ab-(a/256.0)*(ab-ay-2));
+            fill(g,x,y,Math.max(nx,x+1),ab-1,0xff2a6f7f);
+        }
+        if(!landed){
+            int cx=(int)(ax+t/Radiosonde.FLIGHT_TICKS*(ax2-ax));
+            fill(g,cx,ay,cx+1,ab,0xffd6c38a);
+        }
+        text(g,"高度 m（10 分钟全程）",ax+4,ay+3,0xffa3d9e6);
+        text(g,String.format(Locale.ROOT,"当前 %.0f m",alt),ax+4,ay+13,0xffd6c38a);
+        // 右：水平轨迹小地图（包围盒比例自适应）
+        int bx=mid+2,bx2=w-8,by=topY+11,bb=botY;
+        fill(g,bx,by,bx2,bb,0xff0e1822);
+        double minX=Math.min(b.x0(),ld[0]),maxX=Math.max(b.x0(),ld[0]);
+        double minZ=Math.min(b.z0(),ld[2]),maxZ=Math.max(b.z0(),ld[2]);
+        double spanX=Math.max(4,maxX-minX),spanZ=Math.max(4,maxZ-minZ);
+        double pad=9;
+        double sc=Math.min((bx2-bx-2*pad)/spanX,(bb-by-2*pad)/spanZ);
+        double offX=((bx2-bx)-spanX*sc)/2,offZ=((bb-by)-spanZ*sc)/2;
+        int pts=Math.max(24,120);
+        for(int i=0;i<pts;i++){
+            var p=Radiosonde.trackFor(sounder,(double)i/(pts-1)*Radiosonde.FLIGHT_TICKS);
+            int px=(int)(bx+offX+(p[0]-minX)*sc),pz=(int)(by+offZ+(p[2]-minZ)*sc);
+            fill(g,px,pz,px+1,pz+1,0xff3f8ea3);
+        }
+        double[][] marks={{b.x0(),b.z0(),0xffeafcff},{cur[0],cur[2],landed?0xffff6b6b:0xffd6c38a},{ld[0],ld[2],0xff62cb95}};
+        for(var m:marks){
+            int px=(int)(bx+offX+(m[0]-minX)*sc),pz=(int)(by+offZ+(m[2]-minZ)*sc);
+            fill(g,px-1,pz-1,px+1,pz+1,(int)m[2]);
+        }
+        text(g,"水平轨迹（比例自适应）",bx+4,by+3,0xffa3d9e6);
+        text(g,"放飞",bx+4,botY-11,0xffeafcff);
+        text(g,"当前",bx+34,botY-11,landed?0xffff6b6b:0xffd6c38a);
+        text(g,"落点",bx+64,botY-11,0xff62cb95);
     }
     private int toneRows(){return Math.max(3,(h-TONE_TOP-8)/TONE_ROW);}
     private int toneScrollMax(){int total=(toneMenu==1?CTCSS.length:DCS.length)+1;return Math.max(0,(total+TONE_COLS-1)/TONE_COLS-toneRows());}

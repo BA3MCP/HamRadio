@@ -23,6 +23,8 @@ public final class Radiosonde {
     /** 遥测频率：70 cm 波段内（420-450 MHz），电台可直接输入 434.5 MHz 设定收听。 */
     public static final long TELEMETRY_HZ = 434_500_000L;
     static final double DECODE_RANGE = 3000;    // blocks
+    static final double BEACON_RANGE = 900;     // 落地信标为低功率发射，解码距离缩短
+    public static final int BEACON_TICKS = 24000;   // 落地后信标持续 20 分钟
 
     public record Sounder(UUID id, String call, String dim, long startTick, double x0, double y0, double z0, boolean landed) {}
 
@@ -55,11 +57,14 @@ public final class Radiosonde {
         var byDim = new java.util.HashMap<String, java.util.List<Map<String, Object>>>();
         for (var s : ACTIVE.values()) {
             double t = server.overworld().getGameTime() - s.startTick();
-            if (t < 0 || t >= FLIGHT_TICKS) continue;
-            var pos = sounderPosFor(s, t);
+            if (t < 0) continue;
+            boolean landed = s.landed() && t >= FLIGHT_TICKS;
+            if (!landed && t >= FLIGHT_TICKS) continue;
+            var pos = sounderPosFor(s, Math.min(t, FLIGHT_TICKS));
             byDim.computeIfAbsent(s.dim(), k -> new ArrayList<>()).add(Map.of(
                     "x0", s.x0(), "y0", s.y0(), "z0", s.z0(), "start", s.startTick(),
-                    "call", s.call(), "x", (double) pos.getX(), "y", (double) pos.getY(), "z", (double) pos.getZ()));
+                    "call", s.call(), "x", (double) pos.getX(), "y", (double) pos.getY(), "z", (double) pos.getZ(),
+                    "landed", landed));
         }
         for (var p : server.getPlayerList().getPlayers()) {
             if (!ServerPlayNetworking.canSend(p, Packets.State.TYPE)) continue;
@@ -98,12 +103,28 @@ public final class Radiosonde {
             if (t >= FLIGHT_TICKS) {
                 var landing = landingPos(s, t);
                 if (level.isLoaded(landing)) {
-                    int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, landing.getX(), landing.getZ());
-                    level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(level,
-                            landing.getX() + .5, top + 1, landing.getZ() + .5, new ItemStack(HamRadio.ITEMS.get("radiosonde"))));
-                    level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(level,
-                            landing.getX() + .9, top + 1, landing.getZ() + .5, new ItemStack(net.minecraft.world.item.Items.PAPER, 2)));
-                    it.remove();
+                    if (!s.landed()) {
+                        int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, landing.getX(), landing.getZ());
+                        level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(level,
+                                landing.getX() + .5, top + 1, landing.getZ() + .5, new ItemStack(HamRadio.ITEMS.get("radiosonde"))));
+                        level.addFreshEntity(new net.minecraft.world.entity.item.ItemEntity(level,
+                                landing.getX() + .9, top + 1, landing.getZ() + .5, new ItemStack(net.minecraft.world.item.Items.PAPER, 2)));
+                        var landedRec = new Sounder(s.id(), s.call(), s.dim(), s.startTick(), s.x0(), s.y0(), s.z0(), true);
+                        ACTIVE.put(s.id(), landedRec);
+                        s = landedRec;
+                    }
+                    double beaconT = t - FLIGHT_TICKS;
+                    if (beaconT < BEACON_TICKS && ((int) beaconT) % TELEMETRY_INTERVAL == 0) {
+                        int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, landing.getX(), landing.getZ());
+                        double remain = (BEACON_TICKS - beaconT) / 1200.0;
+                        deliver(level, s, new BlockPos(landing.getX(), top + 1, landing.getZ()),
+                                String.format(java.util.Locale.ROOT,
+                                        "%s 信标：已落地 X %.1f Z %.1f（低功率信标发射中约 %.0f 分钟，可用场强仪定位回收）",
+                                        s.call(), landingTrack(s)[0], landingTrack(s)[2], remain),
+                                BEACON_RANGE, "探空信标 ");
+                    } else if (beaconT >= BEACON_TICKS) {
+                        it.remove();
+                    }
                 }
                 continue;
             }
@@ -111,20 +132,30 @@ public final class Radiosonde {
                 var pos = sounderPosFor(s, t);
                 double alt = altitude(t);
                 double temp = 18 - alt * 0.055;
-                // BlockPos.getX/Y/Z 返回 int：必须先转 double，否则 %.0f 抛 IllegalFormatConversionException
+                double[] cur = trackFor(s, t);
+                double[] ld = landingTrack(s);
+                // 遥测含 0.1 格精度坐标与预计落点，落地后按同一公式转入低功率信标
                 String text = String.format(java.util.Locale.ROOT,
-                        "%s 位置 X %.0f Y %.0f Z %.0f · 高度 %.0f m · 温度 %.1f °C · 气压 %.0f hPa",
-                        s.call(), (double) pos.getX() + .5, pos.getY() + alt, (double) pos.getZ() + .5, alt, temp, 1013 - alt * 0.12);
-                deliver(level, s, pos, text);
+                        "%s 位置 X %.1f Y %.1f Z %.1f · 高度 %.0f m · 温度 %.1f °C · 气压 %.0f hPa · 预计落点 X %.1f Z %.1f",
+                        s.call(), cur[0], cur[1], cur[2], alt, temp, 1013 - alt * 0.12, ld[0], ld[2]);
+                deliver(level, s, BlockPos.containing(cur[0], cur[1], cur[2]), text, DECODE_RANGE, "探空遥测 ");
             }
         }
     }
 
-    public static BlockPos sounderPosFor(Sounder s, double t) {
+    /** 连续轨迹坐标（不取整）：遥测按 0.1 格精度播报、客户端面板复用同一公式。 */
+    public static double[] trackFor(Sounder s, double t) {
         double dx = Math.sin(s.startTick() * .0007 + t * .00021) * DRIFT_PER_TICK * t;
         double dz = Math.cos(s.startTick() * .0006 + t * .00017) * DRIFT_PER_TICK * t;
-        double y = s.y0() + altitude(t);
-        return BlockPos.containing(s.x0() + dx, y, s.z0() + dz);
+        return new double[]{s.x0() + dx, s.y0() + altitude(t), s.z0() + dz};
+    }
+
+    /** 预计落点（连续坐标，y 取地面由接收端自行判断）。 */
+    public static double[] landingTrack(Sounder s) { return trackFor(s, FLIGHT_TICKS); }
+
+    public static BlockPos sounderPosFor(Sounder s, double t) {
+        double[] c = trackFor(s, t);
+        return BlockPos.containing(c[0], c[1], c[2]);
     }
 
     private static BlockPos landingPos(Sounder s, double t) {
@@ -133,16 +164,16 @@ public final class Radiosonde {
     }
 
     /** Delivers a telemetry line to players with a powered APRS radio within decode range. */
-    private static void deliver(ServerLevel level, Sounder s, BlockPos pos, String text) {
+    private static void deliver(ServerLevel level, Sounder s, BlockPos pos, String text, double range, String prefix) {
         for (var p : level.players()) {
-            if (p.position().distanceTo(net.minecraft.world.phys.Vec3.atCenterOf(pos)) > DECODE_RANGE) continue;
+            if (p.position().distanceTo(net.minecraft.world.phys.Vec3.atCenterOf(pos)) > range) continue;
             var e = RadioServer.endpoint(p, RadioServer.sessions.get(p.getUUID()));
             if (e == null || !e.hasPower(1)) continue;
             // 接收判定：70 cm 电台调谐到遥测频率（±2.5 kHz）且有 70 cm 兼容天线即可。
             // 此前要求 APRS 模式，而 70 cm 没有 AFSK profile（allowed 拒绝 APRS），遥测根本无人能收。
             if (Math.abs(e.t().rxHz() - TELEMETRY_HZ) > 2500) continue;
             if (e.site(TELEMETRY_HZ, false) == null) continue; // 无 70 cm 天线链路
-            e.session().log("探空遥测 " + text);
+            e.session().log(prefix + text);
         }
     }
 }

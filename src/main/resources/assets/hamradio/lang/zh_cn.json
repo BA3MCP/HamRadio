@@ -102,6 +102,7 @@
   "item.hamradio.portable_hf": "便携 HF 天线",
   "block.hamradio.portable_hf": "便携 HF 天线",
   "item.hamradio.uv_antenna": "固定 U/V 双段天线",
+  "block.hamradio.helix23": "23 cm 螺旋天线",
   "block.hamradio.uv_antenna": "固定 U/V 双段天线",
   "item.hamradio.personal_panel": "个人面板",
   "screen.hamradio.personal_panel": "个人面板",

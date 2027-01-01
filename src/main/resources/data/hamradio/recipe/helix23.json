@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "key": {
+    "I": "minecraft:iron_ingot",
+    "U": "minecraft:copper_ingot",
+    "B": "minecraft:iron_bars"
+  },
+  "pattern": [
+    " U ",
+    "UBU",
+    "III"
+  ],
+  "result": {
+    "id": "hamradio:helix23",
+    "count": 1
+  }
+}

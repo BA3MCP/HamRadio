@@ -102,6 +102,7 @@
   "item.hamradio.portable_hf": "Portable HF Antenna",
   "block.hamradio.portable_hf": "Portable HF Antenna",
   "item.hamradio.uv_antenna": "Fixed U/V Dual-band Antenna",
+  "block.hamradio.helix23": "23 cm Helix Antenna",
   "block.hamradio.uv_antenna": "Fixed U/V Dual-band Antenna",
   "item.hamradio.personal_panel": "Personal Panel",
   "screen.hamradio.personal_panel": "Personal Panel",

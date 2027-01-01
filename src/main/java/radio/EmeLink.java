@@ -94,7 +94,7 @@ public final class EmeLink {
         public int delayTicks() { return Math.max(1, (int) Math.round(delaySeconds * 20.0)); }
     }
 
-    private static boolean switchable(Site s) { return YagiDesign.isKind(s.ant()); }
+    private static boolean switchable(Site s) { return YagiDesign.isKind(s.ant()) || s.ant().equals("helix23"); }
 
     /** Polarization mismatch loss (dB) including Faraday rotation for linearly polarized antennas. */
     public static double polarizationLoss(Site src, Site dst, Vec3 ray, long clockTicks, double mhz, double kp, boolean faradayOn) {
@@ -114,7 +114,7 @@ public final class EmeLink {
     }
 
     private static Vec3 linearPolarization(Site s, int mode, Vec3 ray) {
-        if (YagiDesign.isKind(s.ant())) {
+        if (YagiDesign.isKind(s.ant()) || s.ant().equals("helix23")) {
             var pose = s.fixedAim() != null ? s.fixedAim() : s.rotator() != null ? s.rotator().actual : null;
             Vec3 axis;
             if (pose != null) {

@@ -5,7 +5,7 @@ import java.util.*;
 /** One block = one metre for physical antenna parts only. North-facing local coordinates. */
 public final class AntennaGeometry {
     public static final Set<String> TYPES=types();
-    private static Set<String> types(){var s=new LinkedHashSet<>(Set.of("yagi","gp","upright_v","inverted_v","horizontal_dipole","microwave_dish","uv_antenna","inverted_v_160","portable_hf",RotatorGeometry.KIND));s.addAll(YagiDesign.ALL);return Collections.unmodifiableSet(s);}
+    private static Set<String> types(){var s=new LinkedHashSet<>(Set.of("yagi","gp","upright_v","inverted_v","horizontal_dipole","microwave_dish","helix23","uv_antenna","inverted_v_160","portable_hf",RotatorGeometry.KIND));s.addAll(YagiDesign.ALL);return Collections.unmodifiableSet(s);}
     static final double C=299_792_458.0;
     public static final double HEIGHT=3;
     public static final double UV_HEIGHT=4.7, PORTABLE_HF_HEIGHT=1.845;
@@ -30,6 +30,26 @@ public final class AntennaGeometry {
         if(kind.equals("gp")){
             r.add(new Rod(TOP,p(0,3+arm,0),.036,"silver"));
             for(int i=0;i<4;i++)r.add(new Rod(TOP,p(arm*Math.cos(Math.PI/8),3-arm*Math.sin(Math.PI/8),0).turn(i),.034,"silver"));
+        }else if(kind.equals("helix23")){
+            // 23 cm 轴向模螺旋（搬运自 wxsat helix1700 设计语言）：周长≈1λ、螺距 0.25λ、7 圈，
+            // 底部 1.2λ 地网十字 + 馈杆；几何随实际频率按 λ 缩放。
+            double lam=C/hz, rr=lam/(2*Math.PI), pitch=0.25*lam, turns=7, base=3.0;
+            double gp=0.6*lam;
+            r.add(new Rod(p(-gp,base,0),p(gp,base,0),.03,"alloy"));
+            r.add(new Rod(p(0,base,-gp),p(0,base,gp),.03,"alloy"));
+            r.add(new Rod(p(-gp*.7,base,-gp*.7),p(gp*.7,base,gp*.7),.02,"alloy"));
+            r.add(new Rod(p(gp*.7,base,-gp*.7),p(-gp*.7,base,gp*.7),.02,"alloy"));
+            Point start=p(rr,base+pitch/2,0);
+            r.add(new Rod(p(0,base,0),p(0,base+.03,0),.014,"seal"));
+            r.add(new Rod(p(0,base+.03,0),start,.012,"silver"));
+            int seg=12;
+            Point prev=start;
+            for(int k=1;k<=turns*seg;k++){
+                double ang=Math.PI*2*k/seg, y=base+pitch/2+(double)k/seg*pitch;
+                Point cur=p(rr*Math.cos(ang),y,rr*Math.sin(ang));
+                r.add(new Rod(prev,cur,.012,"silver"));
+                prev=cur;
+            }
         }else if(kind.equals("yagi")){
             double l=halfWave(hz), spacing=C/hz;boolean hf=hz<=30_000_000;
             double end=spacing*(hf?.19:.45);

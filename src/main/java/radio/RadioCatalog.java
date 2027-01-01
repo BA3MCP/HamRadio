@@ -85,6 +85,7 @@ public final class RadioCatalog {
             case "horizontal_dipole","upright_v","inverted_v"->group.equals("HF")||group.equals("6 m");
             case "gp","yagi"->Set.of("HF","UV","6 m","1.25 m","23 cm").contains(group);
             case "yagi_long","yagi_array_2x2","yagi_array_2x4","rotator_long","rotator_array_2x2","rotator_array_2x4"->group.equals("UV")||group.equals("1.25 m");
+            case "helix23"->group.equals("23 cm");
             default->false;
         };
     }

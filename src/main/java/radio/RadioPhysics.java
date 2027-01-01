@@ -24,6 +24,11 @@ public final class RadioPhysics {
     static boolean radioPathReady(boolean powered,boolean clear,String ant,RadioCatalog.Band requested,String tuning){
         return powered&&clear&&requested!=null&&RadioCatalog.antennaTuned(ant,RadioCatalog.resonant(tuning),requested);
     }
+    /** 23 cm 轴向模螺旋：峰值约 13 dBi，半功率半张角约 26°；线极化收发按惯例额外 3.01 dB，圆极化 0.35 dB。 */
+    static double helixGain(double cosine,int polarMode){
+        double base=13.0+10*Math.log10(.000001+.999999*Math.exp(-Math.log(.999999/.500001)*Math.pow(Math.acos(Math.clamp(cosine,-1,1))/(Math.PI*0.145),2)));
+        return base-(polarMode>=2?0.35:3.01);
+    }
     static double dishGain(double cosine){return 25.8+10*Math.log10(.000001+.999999*Math.exp(-Math.log(.999999/.499999)*Math.pow(Math.acos(Math.clamp(cosine,-1,1))/(Math.PI/8),2)));}
     public static double dipole(double axisCos) {
         return LinkMath.dipole(axisCos);
