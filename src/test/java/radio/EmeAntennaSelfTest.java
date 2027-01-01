@@ -401,6 +401,12 @@ final class EmeAntennaSelfTest {
                     var aim = new RotatorGeometry.Aim(270, el);
                     check(RotatorGeometry.pivot(kind, ghz, aim) > 1.0 && !RotatorGeometry.cells(kind, ghz, aim).isEmpty(), "rotator pivot/cells valid");
                 }
+                double prevPivot = Double.NaN;
+                for (double el = 0; el <= 90; el += 2) {
+                    double pv = RotatorGeometry.pivot(kind, ghz, new RotatorGeometry.Aim(270, el));
+                    if (!Double.isNaN(prevPivot)) check(Math.abs(pv - prevPivot) < 0.2, kind + " pivot height moves smoothly with elevation");
+                    prevPivot = pv;
+                }
             }
             var sweep = AntennaAnalyzer.measure(kind, b70.home());
             check(Double.isFinite(sweep.f0Mhz()) && near(sweep.f0Mhz(), b70.home() / 1e6, 1e-3), "analyzer measures 70 cm resonance frequency on new Yagi");
