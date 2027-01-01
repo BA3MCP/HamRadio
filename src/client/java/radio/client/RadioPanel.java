@@ -672,7 +672,10 @@ final class RadioPanel extends Screen {
                         double at=center+(i/99.0-.5)*50000, f=floor+2.1*Math.sin(row*.633+i*1.837)+1.7*Math.cos(i*.085)+1.1*Math.cos(row*.37-i*2.811);
                         waterfall[0][i]=Math.clamp((Spectrum.bin(at,f,sig)+145)/105,0,1);
                     }
-                }else if(!sig.isEmpty()){
+                }else{
+                    // Always refresh the incoming row (Spectrum.bin handles an empty peak list by returning
+                    // the noise floor); previously a stale bright row was copied down forever once the peak
+                    // list went empty, leaving bright bands drifting down the waterfall.
                     for(int i=0;i<100;i++){double at=center+(i/99.0-.5)*16000;waterfall[0][i]=Math.clamp((Spectrum.bin(at,floor,sig)+145)/105,0,1);}
                 }
             }
@@ -681,7 +684,7 @@ final class RadioPanel extends Screen {
         fill(g,x,y,x+sw,y+sh,0xff091522);
         if(axis>div){
             int destH=Math.max(1,axis-div);
-            g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,WF_TEX_ID,RadioPanel.this.left+left,RadioPanel.this.top+div,0f,0f,right-left,destH,100,21);
+            g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,WF_TEX_ID,RadioPanel.this.left+left,RadioPanel.this.top+div,0f,0f,right-left,destH,100,21,100,21,-1);
         }
         int mid=left+width/2, bandPx=(int)(width*current.bandwidth()/span);int spread=Math.max(1,bandPx/2);
         fill(g,current==Mode.USB?mid:current==Mode.LSB?mid-2*spread:mid-spread,y,current==Mode.LSB?mid:current==Mode.USB?mid+2*spread:mid+spread,div,0x42459dc6);
