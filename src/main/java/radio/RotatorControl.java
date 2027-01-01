@@ -128,7 +128,12 @@ final class RotatorControl {
     static boolean command(ServerPlayer p,RadioServer.Endpoint endpoint,Packets.Control c){
         if(!c.op().startsWith("rot_"))return false;
         if(endpoint==null||endpoint.device()==null||endpoint.session().origin!=RadioServer.Origin.BLOCK||!p.level().mayInteract(p,endpoint.device().getBlockPos()))return true;
-        var radio=endpoint.device();var l=p.level();var s=endpoint.session();var list=connected(l,radio,p);
+        var radio=endpoint.device();var l=p.level();var s=endpoint.session();
+        // When the panel is opened on a rotator device itself, its coax neighbours are radios/switches —
+        // the neighbour lookup found no rotators and silently dropped every rot_* command issued from
+        // the antenna's own panel (while fixed-aim commands act on the viewed device and always worked).
+        var list=new ArrayList<>(connected(l,radio,p));
+        if(radio!=null&&radio.rotator!=null&&!list.contains(radio))list.add(radio);
         if(c.op().equals("rot_choose")){
             if(list.stream().anyMatch(d->d.serial.toString().equals(c.arg())))s.rotator=c.arg();return true;
         }

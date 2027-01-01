@@ -26,6 +26,8 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 final class DockRenderer implements BlockEntityRenderer<Device,DockRenderer.State> {
+    /** Client-side glide state for fixed antennas: pos -> {az,el} currently displayed. */
+    private static final java.util.HashMap<Long,double[]> FIXED_SMOOTH=new java.util.HashMap<>();
     final ItemModelResolver items;
     DockRenderer(BlockEntityRendererProvider.Context c){items=c.itemModelResolver();}
     static final class State extends BlockEntityRenderState{final ItemStackRenderState radio=new ItemStackRenderState();float yRot,spin,rotAz,rotEl,fixedEl;boolean burnt;String kind;long hz;double installedHeight;final Map<String,ItemStackRenderState> pieces=new HashMap<>();}
@@ -65,7 +67,16 @@ final class DockRenderer implements BlockEntityRenderer<Device,DockRenderer.Stat
             if(!d.antennaClear||s.hz<=0){s.pieces.put("base",part(d,modelKind+"_marker"));return;}
             String suffix=s.burnt?"_burnt":"";
             s.installedHeight=FixedAiming.height(d.kind,s.hz,d.fixedAim());
-            s.yRot=-(float)d.fixedAim().az();s.fixedEl=(float)d.fixedAim().el();
+            // Fixed antennas used to snap to the new aim in a single frame, so aiming them at the moon
+            // (or nudging) showed no visible rotation at all. Glide towards the target like a real motor.
+            var key=d.getBlockPos().asLong();
+            if(FIXED_SMOOTH.size()>512)FIXED_SMOOTH.clear();
+            double[] sm=FIXED_SMOOTH.computeIfAbsent(key,k->new double[]{d.fixedAim().az(),d.fixedAim().el()});
+            double ta=d.fixedAim().az(),te=d.fixedAim().el();
+            double da=Math.IEEEremainder(ta-sm[0],360),de=te-sm[1],step=1.0;
+            if(Math.abs(da)<=step&&Math.abs(de)<=step){sm[0]=ta;sm[1]=te;}
+            else{sm[0]=RotatorGeometry.wrap(sm[0]+Math.copySign(Math.min(Math.abs(da),step),da));sm[1]=Math.clamp(sm[1]+Math.copySign(Math.min(Math.abs(de),step),de),-10,95);}
+            s.yRot=-(float)sm[0];s.fixedEl=(float)sm[1];
             s.pieces.put("mast",part(d,modelKind+"_installed_support"+suffix));
             s.pieces.put("head",part(d,modelKind+"_installed_head"+suffix));
             if(d.kind.equals("microwave_dish"))s.pieces.put("dish",part(d,"microwave_dish_reflector"+(s.burnt?"_burnt":"")));
