@@ -41,6 +41,11 @@ final class PersonalScreen extends Screen {
     private void button(String text,int x,int y,int bw,Runnable r){addRenderableWidget(Button.builder(Component.literal(text),b->r.run()).bounds(left+x,top+y,bw,16).build());}
     private long num(String k){return data.has(k)?data.get(k).getAsLong():0;}
     private void text(GuiGraphicsExtractor g,String s,int x,int y){g.text(font,font.plainSubstrByWidth(s,w-x-9),left+x,top+y,0xff161615,false);}
+    private void cell(GuiGraphicsExtractor g,String s,int x,int y,int maxW){
+        String t=font.plainSubstrByWidth(s,Math.max(8,maxW));
+        if(!t.equals(s)&&!t.isEmpty())t=font.plainSubstrByWidth(s,Math.max(8,maxW-font.width("…")))+"…";
+        g.text(font,t,left+x,top+y,0xff161615,false);
+    }
     @Override public void tick(){if(++heartbeat%20==0)send("sat_heartbeat",0);if(page==2)sampleIonosphere();}
     private void sampleIonosphere(){
         var level=net.minecraft.client.Minecraft.getInstance().level;
@@ -56,13 +61,13 @@ final class PersonalScreen extends Screen {
         text(g,String.format(Locale.ROOT,"MUF(3000 km) %.1f MHz   LUF %.1f MHz   吸收 %.1f dB   foF2 %.2f MHz",
             hf.get("muf").getAsDouble(),hf.get("luf").getAsDouble(),hf.get("absorption").getAsDouble(),hf.get("foF2").getAsDouble()),11,77);
         text(g,hf.get("note").getAsString(),11,90);
-        text(g,"波段      状态        余量",11,105);
+        text(g,"波段",11,105);text(g,"状态",11+72,105);text(g,"余量",11+116,105);
         var bands=hf.getAsJsonArray("bands");int col=0,row=0;
         for(int i=0;i<bands.size();i++){
             var b=bands.get(i).getAsJsonObject();int x=col==0?11:w/2+2,y=117+row*12;
-            text(g,b.get("name").getAsString(),x,y);
-            text(g,b.get("state").getAsString(),x+62,y);
-            text(g,String.format(Locale.ROOT,"%+.1f dB",b.get("marginDb").getAsDouble()),x+108,y);
+            cell(g,b.get("name").getAsString(),x,y,68);
+            cell(g,b.get("state").getAsString(),x+72,y,44);
+            text(g,String.format(Locale.ROOT,"%+.1f dB",b.get("marginDb").getAsDouble()),x+116,y);
             if(++row>=8){row=0;col++;}
         }
         text(g,"余量为该波段中心频率相对 MUF 的余裕；视距波段不看 MUF。",11,h-13);

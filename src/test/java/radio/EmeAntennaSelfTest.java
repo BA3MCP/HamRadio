@@ -359,6 +359,30 @@ final class EmeAntennaSelfTest {
         double ratio = len(verticalDipoles("yagi_long", hz70).get(0)) / len(verticalDipoles("yagi_long", hz2).get(0));
         check(near(ratio, (YagiDesign.C / hz70) / (YagiDesign.C / hz2), 1e-12), "70 cm elements physically shorter by lambda70/lambda2 ratio");
 
+        // Model alignment: boom and element grid share the same sub-Yagi origin (no offset of centreShift/zFrame).
+        for (String kind : YagiDesign.ALL) {
+            long ghz = RadioCatalog.geometryHz(kind, b70, false);
+            double lam = YagiDesign.C / ghz;
+            var els = YagiDesign.elements(kind, ghz);
+            AntennaGeometry.Rod boom = null;
+            double best = 0;
+            for (var r : els) {
+                double dz = Math.abs(r.b().z() - r.a().z());
+                if ("alloy".equals(r.material()) && Math.abs(r.a().x() - r.b().x()) < 1e-9 && Math.abs(r.a().y() - r.b().y()) < 1e-9 && dz > best) {
+                    best = dz; boom = r;
+                }
+            }
+            check(boom != null && near((boom.a().z() + boom.b().z()) * 0.5, 0.0, 1e-9), kind + " boom centered on sub-Yagi origin");
+            double maxZ = -1e9, minZ = 1e9;
+            for (var r : els) if ("silver".equals(r.material())) {
+                maxZ = Math.max(maxZ, Math.max(r.a().z(), r.b().z()));
+                minZ = Math.min(minZ, Math.min(r.a().z(), r.b().z()));
+            }
+            check(near(maxZ, best * 0.5 - 0.06 * lam, 1e-9) && near(minZ, -(best * 0.5 - 0.06 * lam), 1e-9), kind + " element grid centered inside boom with 0.06λ margin");
+            var feed = YagiDesign.localFeed(kind, ghz);
+            check(feed.z() <= maxZ + 1e-9 && feed.z() >= minZ - 1e-9, kind + " feed point lies on driven element inside boom span");
+        }
+
         // Mechanical clearance above ground and finite feed/pivot for fixed and rotator new families.
         for (String kind : YagiDesign.ALL) {
             long ghz = RadioCatalog.geometryHz(kind, b70, false);
