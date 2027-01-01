@@ -86,19 +86,21 @@ public final class YagiDesign {
 
         int cols = cols(kind), rows = rows(kind);
         double s = STACK_LAMBDA * lambda;
-        double zFrame = boomHalf - 0.30 * boomLen; // frame clamped on rear third of each boom
+        // Frame plane sits midway between reflector (z=+0.20λ) and driven element (z=0) —
+        // the old "rear third of boom" spot overlapped a director element at the same z (the
+        // horizontal cross-booms and perimeter tie bars passed straight through its middle).
+        double zFrame = 0.10 * lambda - centreShift;
 
         if (cols == 1) {
             addSubYagi(rods, 0, yPivot, 0, zLocal, lenLocal, centreShift, boomHalf, crossAll);
-            // Struts from cross hub down to mast head plus dark phasing box.
-            rods.add(new AntennaGeometry.Rod(pt(-0.32, yPivot - 0.32, 0), pt(0, yPivot, 0.05), 0.04, "alloy"));
-            rods.add(new AntennaGeometry.Rod(pt(0.32, yPivot - 0.32, 0), pt(0, yPivot, 0.05), 0.04, "alloy"));
-            rods.add(new AntennaGeometry.Rod(pt(0, yPivot, zFrame - 0.14), pt(0, yPivot, zFrame + 0.14), 0.22, "seal"));
-            // Guy wires from upper boom down to mast base anchor (physical 3 mm cable scaled to visible 14 mm rod).
+            // 支撑件尺寸按波长比例化：原为 2 米波段标定的固定米数，换波段后会与 boom/振子错位穿插。
+            addStrut(rods, -0.155 * lambda, yPivot - 0.155 * lambda, 0, 0, yPivot, 0.024 * lambda, 0.04, "alloy");
+            addStrut(rods, 0.155 * lambda, yPivot - 0.155 * lambda, 0, 0, yPivot, 0.024 * lambda, 0.04, "alloy");
+            rods.add(new AntennaGeometry.Rod(pt(0, yPivot, zFrame - 0.068 * lambda), pt(0, yPivot, zFrame + 0.068 * lambda), 0.11 * lambda, "seal"));
+            // Guy wires anchored at the boom tail (behind the reflector) so they never cross the elements.
             double anchorY = yPivot - (isFixed(kind) ? 1.6 : 1.2);
             for (int side = -1; side <= 1; side += 2) {
-                rods.add(new AntennaGeometry.Rod(pt(0, yPivot, -boomHalf * 0.75), pt(side * 0.85, anchorY, 0.15), 0.014, "seal"));
-                rods.add(new AntennaGeometry.Rod(pt(0, yPivot, boomHalf * 0.75), pt(side * 0.85, anchorY, 0.15), 0.014, "seal"));
+                rods.add(new AntennaGeometry.Rod(pt(0, yPivot, boomHalf), pt(side * 0.41 * lambda, anchorY, boomHalf * 0.99), 0.014, "seal"));
             }
         } else {
             double minCx = -((cols - 1) / 2.0) * s, maxCx = ((cols - 1) / 2.0) * s;
@@ -110,28 +112,30 @@ public final class YagiDesign {
                     addSubYagi(rods, cx, cy, 0, zLocal, lenLocal, centreShift, boomHalf, false);
                 }
             }
+            // 框架件尺寸全部按波长比例（原固定米数只在 2 m 波段成立；换波段会巨大化/缩小并到处穿插）。
             // Horizontal cross-booms carrying the rows.
             for (int r = 0; r < rows; r++) {
                 double cy = (r - (rows - 1) / 2.0) * s + yPivot;
-                rods.add(new AntennaGeometry.Rod(pt(minCx - 0.45, cy, zFrame), pt(maxCx + 0.45, cy, zFrame), 0.09, "alloy"));
+                rods.add(new AntennaGeometry.Rod(pt(minCx - 0.22 * lambda, cy, zFrame), pt(maxCx + 0.22 * lambda, cy, zFrame), 0.044 * lambda, "alloy"));
             }
             // Outer perimeter tie bars and central spine to the yoke/head.
-            double yLo = minCy - 0.35, yHi = maxCy + 0.35, xLo = minCx - 0.35, xHi = maxCx + 0.35;
-            rods.add(new AntennaGeometry.Rod(pt(xLo, yLo, zFrame), pt(xLo, yHi, zFrame), 0.075, "alloy"));
-            rods.add(new AntennaGeometry.Rod(pt(xHi, yLo, zFrame), pt(xHi, yHi, zFrame), 0.075, "alloy"));
-            rods.add(new AntennaGeometry.Rod(pt(0, yLo - 0.2, zFrame), pt(0, yHi + 0.2, zFrame), 0.085, "alloy"));
-            // Diagonal braces down toward the mast head below the array plane.
+            double yLo = minCy - 0.17 * lambda, yHi = maxCy + 0.17 * lambda, xLo = minCx - 0.17 * lambda, xHi = maxCx + 0.17 * lambda;
+            rods.add(new AntennaGeometry.Rod(pt(xLo, yLo, zFrame), pt(xLo, yHi, zFrame), 0.036 * lambda, "alloy"));
+            rods.add(new AntennaGeometry.Rod(pt(xHi, yLo, zFrame), pt(xHi, yHi, zFrame), 0.036 * lambda, "alloy"));
+            rods.add(new AntennaGeometry.Rod(pt(0, yLo - 0.10 * lambda, zFrame), pt(0, yHi + 0.10 * lambda, zFrame), 0.041 * lambda, "alloy"));
+            // Braces down toward the mast head: routed through the clear centre slot between element
+            // columns (the old diagonal crossed the lower-left/right directors).
             double braceBottomY = yPivot - (isFixed(kind) ? 1.7 : 1.2);
-            rods.add(new AntennaGeometry.Rod(pt(xLo + 0.2, yLo, zFrame), pt(-0.25, braceBottomY, 0), 0.04, "silver"));
-            rods.add(new AntennaGeometry.Rod(pt(xHi - 0.2, yLo, zFrame), pt(0.25, braceBottomY, 0), 0.04, "silver"));
+            rods.add(new AntennaGeometry.Rod(pt(-0.08 * lambda, yLo, zFrame), pt(-0.06 * lambda, braceBottomY, 0), 0.019 * lambda, "silver"));
+            rods.add(new AntennaGeometry.Rod(pt(0.08 * lambda, yLo, zFrame), pt(0.06 * lambda, braceBottomY, 0), 0.019 * lambda, "silver"));
             // Central phase/power divider box and coax feed harness to each sub-Yagi feed point.
-            rods.add(new AntennaGeometry.Rod(pt(0, yPivot, zFrame - 0.18), pt(0, yPivot, zFrame + 0.18), 0.28, "seal"));
+            rods.add(new AntennaGeometry.Rod(pt(0, yPivot, zFrame - 0.087 * lambda), pt(0, yPivot, zFrame + 0.087 * lambda), 0.136 * lambda, "seal"));
             for (int c = 0; c < cols; c++) {
                 double cx = (c - (cols - 1) / 2.0) * s;
                 for (int r = 0; r < rows; r++) {
                     double cy = (r - (rows - 1) / 2.0) * s + yPivot;
                     double zDe = zLocal[1] - centreShift;
-                    rods.add(new AntennaGeometry.Rod(pt(cx, cy, zDe), pt(0, yPivot, zFrame + 0.1), 0.018, "dark"));
+                    rods.add(new AntennaGeometry.Rod(pt(cx, cy, zDe), pt(0, yPivot, zFrame + 0.05 * lambda), 0.018, "dark"));
                 }
             }
         }
@@ -155,6 +159,9 @@ public final class YagiDesign {
         }
     }
 
+    private static void addStrut(List<AntennaGeometry.Rod> out, double ax, double ay, double az, double bx, double by, double bz, double w, String mat) {
+        out.add(new AntennaGeometry.Rod(pt(ax, ay, az), pt(bx, by, bz), w, mat));
+    }
     private static AntennaGeometry.Point pt(double x, double y, double z) { return new AntennaGeometry.Point(x, y, z); }
 
     /** Physical boom rod length (metres) measured from the generated boom geometry. */

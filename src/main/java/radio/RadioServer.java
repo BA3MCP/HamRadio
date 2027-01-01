@@ -1315,7 +1315,7 @@ final class RadioServer {
             if(!s.dim().equals(level.dimension().identifier().toString()))continue;
             double t=level.getGameTime()-s.startTick();
             var pos=Radiosonde.sounderPosFor(s,t);
-            out.add(new Src(s.call()+"（探空）",434_500_000L,pos.getX()+.5,pos.getY(),pos.getZ()+.5,3));
+            out.add(new Src(s.call()+"（探空）",Radiosonde.TELEMETRY_HZ,pos.getX()+.5,pos.getY(),pos.getZ()+.5,3));
         }
         if(out.isEmpty()){p.sendSystemMessage(Component.literal("[场强仪] 未检测到任何发射源。"));return;}
         out.sort((x,y)->{

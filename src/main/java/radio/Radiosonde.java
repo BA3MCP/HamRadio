@@ -20,6 +20,8 @@ public final class Radiosonde {
     public static final int DESCENT_START = 9600;
     static final double DRIFT_PER_TICK = 0.14;  // ~1700 blocks per flight
     public static final int TELEMETRY_INTERVAL = 200;  // 10 s
+    /** 遥测频率：70 cm 波段内（420-450 MHz），电台可直接输入 434.5 MHz 设定收听。 */
+    public static final long TELEMETRY_HZ = 434_500_000L;
     static final double DECODE_RANGE = 3000;    // blocks
 
     public record Sounder(UUID id, String call, String dim, long startTick, double x0, double y0, double z0, boolean landed) {}
@@ -37,7 +39,7 @@ public final class Radiosonde {
         ACTIVE.put(id, new Sounder(id, call, p.level().dimension().identifier().toString(),
                 p.level().getGameTime(), pos.x, pos.y, pos.z, false));
         if (p.level().getServer() != null) broadcast(p.level().getServer());
-        return "探空气球已放飞（" + call + "）：爬升漂移约 10 分钟，403.5 MHz 遥测，落地后可回收";
+        return "探空气球已放飞（" + call + "）：爬升漂移约 10 分钟；70 cm 电台调到 434.500 MHz（面板底部频率框直接输入 434.5）即可收听遥测，落地后可回收";
     }
 
     /** Broadcasts active balloons of each player's dimension (within render range) for the client billboard. */
@@ -136,11 +138,11 @@ public final class Radiosonde {
             if (p.position().distanceTo(net.minecraft.world.phys.Vec3.atCenterOf(pos)) > DECODE_RANGE) continue;
             var e = RadioServer.endpoint(p, RadioServer.sessions.get(p.getUUID()));
             if (e == null || !e.hasPower(1)) continue;
-            boolean aprs = e.t().mode == RadioCatalog.Mode.APRS || e.t().aprsWatch() != null;
-            if (!aprs) continue;
-            var site = e.site(434_500_000L, true);
-            if (site == null) continue; // 天线不兼容 70 cm
-            e.session().log("APRS " + text);
+            // 接收判定：70 cm 电台调谐到遥测频率（±2.5 kHz）且有 70 cm 兼容天线即可。
+            // 此前要求 APRS 模式，而 70 cm 没有 AFSK profile（allowed 拒绝 APRS），遥测根本无人能收。
+            if (Math.abs(e.t().rxHz() - TELEMETRY_HZ) > 2500) continue;
+            if (e.site(TELEMETRY_HZ, false) == null) continue; // 无 70 cm 天线链路
+            e.session().log("探空遥测 " + text);
         }
     }
 }
