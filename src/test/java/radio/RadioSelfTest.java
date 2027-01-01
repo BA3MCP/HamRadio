@@ -271,6 +271,18 @@ public final class RadioSelfTest {
         for(var sat:SatelliteService.CATALOG){var up=RadioCatalog.band(sat.up());var down=RadioCatalog.band(sat.down());require(RadioCatalog.antennaTuned(RotatorGeometry.KIND,RadioCatalog.band(v2),up)&&RadioCatalog.antennaTuned(RotatorGeometry.KIND,RadioCatalog.band(v2),down),"current satellite bands and dual band fit "+sat.name());}
         require(RotatorGeometry.elements(h20).stream().filter(e->e.material().equals("silver")).count()==3&&RotatorGeometry.elements(v2).size()==7,"HF three elements and separate V/U arrays");
         require(!RotatorControl.above(0)&&!RotatorControl.above(-.001)&&RotatorControl.above(.001),"stop at horizon");
+        // EXHAM 3.6.0：极光路径与探空轨迹确定性
+        AuroraService.forTest(true);
+        var vA=new net.minecraft.world.phys.Vec3(0,64,0);
+        var vB=new net.minecraft.world.phys.Vec3(1800,64,900);
+        var aur=RadioSky.aurora(145.5,vA,vB,1.0,net.minecraft.world.level.material.MapColor.NONE==null?null:null);
+        require(aur!=null&&aur.kind().equals("aurora"),"aurora path appears for VHF while active");
+        AuroraService.forTest(false);
+        require(RadioSky.aurora(145.5,vA,vB,1.0,null)==null,"aurora path absent while inactive");
+        var s1=Radiosonde.sounderPosFor(new Radiosonde.Sounder(java.util.UUID.randomUUID(),"SONDE-1","minecraft:overworld",1000,10,64,10,false),2000);
+        var s2=Radiosonde.sounderPosFor(new Radiosonde.Sounder(java.util.UUID.randomUUID(),"SONDE-1","minecraft:overworld",1000,10,64,10,false),2000);
+        require(s1.getX()==s2.getX()&&s1.getZ()==s2.getZ(),"radiosonde trajectory deterministic");
+        require(Radiosonde.altitude(1800)>200&&Radiosonde.altitude(2400)==256&&Radiosonde.altitude(12000)==0,"radiosonde ascent/cruise/landing profile");
         var rotPersist=new RotatorControl();
         rotPersist.mode=RotatorControl.Mode.MOON;rotPersist.target=new RotatorGeometry.Aim(123.4,45.6);rotPersist.satellite=42;
         var rotRestored=new RotatorControl();rotRestored.load(rotPersist.tag());

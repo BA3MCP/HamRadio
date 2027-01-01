@@ -324,7 +324,7 @@ final class RadioServer {
         Budget(double signal,double snr,double path,double txLine,double rxLine,String kind,Vec3 bend){
             this(signal,snr,path,txLine,rxLine,kind,bend,bend==null?List.of():List.of(bend),0,Long.MAX_VALUE);
         }
-        String text(){return String.format(Locale.ROOT,"%s %.1f dB  馈线 TX %.1f / RX %.1f dB  SNR %.1f dB",switch(kind){case "sky"->"天波";case "sky_2"->"双跳天波";case "sky_3"->"三跳天波";case "scatter"->"电离层散射";case "meteor"->"流星余迹散射";case "sky_e"->"偶发 E 层天波";case "surface"->"地波";case "satellite"->"卫星";case "obstructed"->"受遮挡";case "eme"->"月面反射";default->"直达";},path,txLine,rxLine,snr);}
+        String text(){return String.format(Locale.ROOT,"%s %.1f dB  馈线 TX %.1f / RX %.1f dB  SNR %.1f dB",switch(kind){case "sky"->"天波";case "sky_2"->"双跳天波";case "sky_3"->"三跳天波";case "scatter"->"电离层散射";case "meteor"->"流星余迹散射";case "aurora"->"极光散射";case "sky_e"->"偶发 E 层天波";case "surface"->"地波";case "satellite"->"卫星";case "obstructed"->"受遮挡";case "eme"->"月面反射";default->"直达";},path,txLine,rxLine,snr);}
     }
     record Pending(long due,String message,long hz,long txHz,boolean automatic,boolean reply){
         Pending(long due,String message,long hz,long txHz,boolean automatic){this(due,message,hz,txHz,automatic,false);}
@@ -507,6 +507,12 @@ final class RadioServer {
                 x.put("fixedAim",FixedAiming.supports(d.kind));x.put("fixedAz",d.fixedAim().az());x.put("fixedEl",d.fixedAim().el());
                 x.put("integralRod",WeatherPhysics.integralProtection(d.kind));
                 x.put("polarMode",d.polarMode);x.put("polarLabel",YagiDesign.polarLabel(d.polarMode));x.put("polarSwitch",YagiDesign.isKind(d.kind));if(d.rotator!=null){x.put("rotStatus",d.rotator.status);x.put("rotAz",d.rotator.actual.az());x.put("rotEl",d.rotator.actual.el());x.put("moonPreaim",d.rotator.moonPreaim);x.put("moonOffAz",d.rotator.moonOffAz);x.put("moonOffEl",d.rotator.moonOffEl);}}
+            if(d.needsPower()){
+                if(d.kind.equals("beacon_tx")){x.put("beaconHz",d.beaconHz);x.put("beaconMsg",d.beaconMsg);}
+                if(d.kind.equals("broadcast_station")){x.put("bcastHz",d.bcastHz);x.put("disc",d.disc);}
+                if(d.kind.equals("radio_telescope")){x.put("obsProgress",d.observeTick);x.put("obsTotal",Device.OBS_TOTAL);x.put("discovered",java.util.List.copyOf(d.discovered));x.put("deepSpec",d.lastSpec);}
+                if(d.kind.equals("space_screen")){var f=radio.propagation.LiveSpaceWeather.feed();x.put("space",Map.of("sfi",f.sfi(),"kp",f.kp(),"aIndex",f.aIndex(),"aurora",AuroraService.active(),"source",f.source()));}
+            }
             if(d.kind.equals("coax_selector")){
                 x.put("coaxSwitch",true);x.put("switchCh",d.switchCh);
                 String[] slotLines={"A：未接天线","B：未接天线","C：未接天线","D：未接天线"};
@@ -532,7 +538,8 @@ final class RadioServer {
             x.put("noiseInfo",Map.of("environment",ENVIRONMENTS.get(parts.environment()),"policy",noiseEnvironment,
                 "floor",parts.total(),"external",Double.isFinite(parts.external())?parts.external():-300,"thermal",parts.thermal(),
                 "receiver",parts.receiver(),"snrDelta",legacyFloor-parts.total(),"legacy",parts.legacy(),"canSet",maySetNoise(p)));
-            if(s.wantSpectrum)x.put("signals",spectrum(e));x.put("powered",e.hasPower(1));x.put("keyed",s.txUntil>p.level().getGameTime());x.put("rxTail",s.rxTailUntil>p.level().getGameTime());x.put("dbm",s.signal);x.put("snr",s.snr);x.put("budget",s.budget);x.put("emeDopplerAuto",t.emeDopplerAuto);x.put("satDopplerAuto",t.satDopplerAuto);x.put("dwMode",t.dwMode);x.put("noiseBlanker",t.noiseBlanker);x.put("keyerMode",t.keyerMode);for(int mi=0;mi<5;mi++)x.put("cwMacro"+mi,t.cwMacros[mi]);
+            if(s.wantSpectrum)x.put("signals",spectrum(e));x.put("powered",e.hasPower(1));
+            {var bcast=broadcastFor(e);if(bcast!=null)x.put("bcast",bcast);}x.put("keyed",s.txUntil>p.level().getGameTime());x.put("rxTail",s.rxTailUntil>p.level().getGameTime());x.put("dbm",s.signal);x.put("snr",s.snr);x.put("budget",s.budget);x.put("emeDopplerAuto",t.emeDopplerAuto);x.put("satDopplerAuto",t.satDopplerAuto);x.put("dwMode",t.dwMode);x.put("noiseBlanker",t.noiseBlanker);x.put("keyerMode",t.keyerMode);for(int mi=0;mi<5;mi++)x.put("cwMacro"+mi,t.cwMacros[mi]);
             if(RadioCatalog.dual(m)&&t.hasB()){
                 var lw=currentListenWatch(e);var dw=dwFor(e);
                 x.put("dwListenB",currentListenSlotIsB(e));
@@ -753,6 +760,7 @@ final class RadioServer {
         try{
             if(c.op().equals("shared")&&d!=null&&d.owns(p)){d.shared=!d.shared;d.setChanged();}
             else if(c.op().equals("toggle")&&d!=null){d.enabled=!d.enabled;if(d.radio())d.refreshDisplay(p.level());d.sync();}
+            else if(d!=null&&d.needsPower()){valid=deviceKindCommand(p,d,c);}
             else if(e==null){valid=d.antennaEndpoint()&&c.op().equals("band")&&RadioCatalog.bands.stream().anyMatch(b->b.name().equals(a)&&d.canRetune(b));if(valid){if(d.antenna())valid=d.applyAntenna(p,a,d.facing());else{d.band=a;d.sync();}}}
             else {
                 Tuning t=e.t;Model m=e.model;long previousTx=t.txHz();Mode previousMode=t.currentMode();
@@ -882,6 +890,7 @@ final class RadioServer {
         route(e,data,null);
     }
     static void tick(MinecraftServer server){
+        AuroraService.tick(server);Radiosonde.tick(server);
         SatelliteService.refresh(SatelliteService.utc());
         for(var level:server.getAllLevels())AprsChannel.tick(level);
         for(var p:server.getPlayerList().getPlayers()){
@@ -1245,6 +1254,107 @@ final class RadioServer {
         if(!ServerPlayNetworking.canSend(p,Packets.State.TYPE))return;
         String json=QsoLog.pageJson(QSO_BOOKS.computeIfAbsent(p.getUUID(),k->new QsoLog.Book()),page,pageSize,notice);
         if(json.length()<=Packets.STATE_JSON_MAX)ServerPlayNetworking.send(p,new Packets.State("qso",json));
+    }
+    /** Commands for the EXHAM gameplay devices (beacon / broadcast / telescope / space screen). */
+    private static boolean deviceKindCommand(ServerPlayer p,Device d,Packets.Control c){
+        boolean valid=true;
+        switch(c.op()){
+            case "beacon_hz"->{long hz=parseHz(a(c));if(hz>0&&RadioCatalog.band(hz)!=null&&d.available(p.level(),1)){d.beaconHz=hz;d.sync();}else valid=false;}
+            case "beacon_msg"->{String m=a(c);if(m.length()<=40&&m.chars().noneMatch(Character::isISOControl)&&d.available(p.level(),1)){d.beaconMsg=m;d.sync();}else valid=false;}
+            case "bcast_hz"->{long hz=parseHz(a(c));if(hz>0&&RadioCatalog.band(hz)!=null&&d.available(p.level(),1)){d.bcastHz=hz;d.sync();}else valid=false;}
+            case "bcast_disc"->{
+                var hand=p.getMainHandItem();
+                if(!d.disc.isEmpty()){var ref=net.minecraft.core.registries.BuiltInRegistries.ITEM.get(HamRadio.id(d.disc));if(ref.isEmpty()||!p.getInventory().add(new ItemStack(ref.get().value())))return true;d.disc="";d.sync();}
+                else if(hand.get(net.minecraft.core.component.DataComponents.JUKEBOX_PLAYABLE)!=null){d.disc=net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(hand.getItem()).toString();hand.shrink(1);d.sync();}
+                else valid=false;
+            }
+            case "observe"->{if(d.kind.equals("radio_telescope")&&d.observeTick==0&&d.available(p.level(),1)&&!d.burnt){d.observeTick=1;d.sync();}else valid=false;}
+            case "stop_observe"->{if(d.kind.equals("radio_telescope")){d.observeTick=0;d.sync();}}
+            default->valid=false;
+        }
+        return valid;
+    }
+    private static String a(Packets.Control c){return c.arg()==null?"":c.arg().trim();}
+    private static long parseHz(String v){
+        try{return Long.parseLong(v);}catch(NumberFormatException e){
+            for(var b:RadioCatalog.bands)if(b.name().equals(v))return b.home();
+            return 0;
+        }
+    }
+    /** 场强仪：列出当前可收听/可观测的发射源（电台发射、信标、广播站、探空气球）。 */
+    static void fieldScan(ServerPlayer p){
+        record Src(String name,long hz,double x,double y,double z,double strength){}
+        var out=new ArrayList<Src>();
+        for(var en:List.copyOf(sessions.entrySet())){
+            var s=en.getValue();if(s.txUntil<=p.level().getGameTime())continue;
+            var e=endpoint(p,s);if(e==null)continue;
+            var pos=e.player().position();
+            out.add(new Src("电台 "+(e.t().call.isBlank()?"—":e.t().call),e.t().txHz(),pos.x,pos.y,pos.z,e.watts()));
+        }
+        for(var d:Device.loaded(p.level())){
+            if(d.kind.equals("beacon_tx")&&d.available(p.level(),1)&&d.beaconHz>0)
+                out.add(new Src("信标"+(d.beaconMsg.isBlank()?"":"「"+d.beaconMsg+"」"),d.beaconHz,d.getBlockPos().getX()+.5,d.getBlockPos().getY()+1,d.getBlockPos().getZ()+.5,2));
+            if(d.kind.equals("broadcast_station")&&d.available(p.level(),1)&&d.bcastHz>0&&!d.disc.isEmpty())
+                out.add(new Src("广播站",d.bcastHz,d.getBlockPos().getX()+.5,d.getBlockPos().getY()+1,d.getBlockPos().getZ()+.5,5));
+        }
+        var level=p.level();
+        for(var s:Radiosonde.ACTIVE.values()){
+            if(!s.dim().equals(level.dimension().identifier().toString()))continue;
+            double t=level.getGameTime()-s.startTick();
+            var pos=Radiosonde.sounderPosFor(s,t);
+            out.add(new Src(s.call()+"（探空）",434_500_000L,pos.getX()+.5,pos.getY(),pos.getZ()+.5,3));
+        }
+        if(out.isEmpty()){p.sendSystemMessage(Component.literal("[场强仪] 未检测到任何发射源。"));return;}
+        var yaw=Math.toRadians(p.getYRot());
+        double fx=-Math.sin(yaw),fz=Math.cos(yaw);
+        out.sort((x,y)->{
+            double dx1=y.x()-p.getX(),dz1=y.z()-p.getZ(),dx0=x.x()-p.getX(),dz0=x.z()-p.getZ();
+            return Double.compare(y.strength()/Math.max(16,Math.hypot(dx1,dz1)),x.strength()/Math.max(16,Math.hypot(dx0,dz0)));
+        });
+        int shown=0;
+        for(var src:out){
+            if(shown>=6)break;shown++;
+            double dx=src.x()-p.getX(),dz=src.z()-p.getZ();
+            double dist=Math.hypot(dx,dz);
+            double bear=Math.toDegrees(Math.atan2(dx,-dz));
+            double rel=((bear-p.getYRot())%360+540)%360-180;
+            String dir=rel>=-22.5&&rel<22.5?"正前":rel<-112.5?"左后":rel<-67.5?"左":rel<-22.5?"左前":rel<22.5?"":rel<67.5?"右前":rel<112.5?"右":"右后";
+            int bars=Math.clamp((int)Math.round(src.strength()*2*10/Math.max(16,dist)),1,10);
+            p.sendSystemMessage(Component.literal(String.format(Locale.ROOT,"[场强仪] %s · %.3f MHz · %s %.0f m · %s",
+                    src.name(),src.hz()/1e6,dir,dist,"▮".repeat(bars)+"▯".repeat(10-bars))));
+        }
+    }
+    /** 若收音机正收到活跃广播（频率匹配、距离 ≤800 m、广播站供电且装有唱片），返回客户端播放信息。 */
+    private static Map<String,Object> broadcastFor(Endpoint e){
+        var level=e.player().level();long hz=e.t().rxHz();
+        for(var d:Device.loaded(level)){
+            if(!d.kind.equals("broadcast_station")||d.bcastHz!=hz||d.disc.isEmpty()||!d.available(level,1))continue;
+            double dist=e.player().position().distanceTo(Vec3.atCenterOf(d.getBlockPos()));
+            if(dist>800)continue;
+            return Map.of("disc",d.disc,"vol",(int)Math.clamp(100-dist/8,10,100));
+        }
+        return null;
+    }
+    /** 深空射电望远镜观测完成：生成频谱与脉冲星发现。 */
+    static void telescopeComplete(Device d){
+        var level=(ServerLevel)d.getLevel();
+        long utc=level.getGameTime()/20L;
+        int activePsr=(int)Math.floorDiv(utc,3600L)%3;
+        var rnd=new java.util.Random(d.serial().getMostSignificantBits()^utc);
+        StringBuilder spec=new StringBuilder();
+        for(int i=0;i<64;i++){
+            double noise=8+rnd.nextDouble()*6;
+            if(i==32+activePsr*6&&rnd.nextDouble()<0.9)noise=55+rnd.nextDouble()*30;
+            spec.append((char)('0'+(int)Math.clamp(noise/6.5,0,9)));
+        }
+        d.lastSpec=spec.toString();
+        String psr="PSR-26.2-"+(char)('A'+activePsr);
+        String msg;
+        if(activePsr>=0&&d.discovered.add(psr))msg="射电望远镜：发现脉冲星 "+psr+"！已收录（"+d.discovered.size()+"/3）";
+        else if(activePsr>=0)msg="射电望远镜：收到已知脉冲星 "+psr+" 的脉冲";
+        else msg="射电望远镜：本次观测只有宇宙背景噪声";
+        for(ServerPlayer p:level.players())if(p.position().distanceToSqr(Vec3.atCenterOf(d.getBlockPos()))<48*48)AntennaPlacement.red(p,msg);
+        d.sync();
     }
     static Path qsoExport(ServerPlayer p){
         QsoLog.Book book=QSO_BOOKS.computeIfAbsent(p.getUUID(),k->new QsoLog.Book());
@@ -1623,6 +1733,10 @@ final class RadioServer {
                 var candidate=RadioSky.meteor(mhz,a,b,field.scale(),trail,feed.clock(),surface);
                 if(candidate!=null)result.add(candidate);
             }
+        }
+        if(hz>=144_000_000&&hz<=148_000_000){
+            var ap=RadioSky.aurora(mhz,a,b,field.scale(),surface);
+            if(ap!=null)result.add(ap);
         }
         var list=List.copyOf(result);if(cache.paths.size()<384)cache.paths.put(key,list);return list;
     }

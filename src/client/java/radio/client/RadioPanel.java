@@ -349,6 +349,40 @@ final class RadioPanel extends Screen {
         }
         if(!radio()){
             text(g,str("info")+"  "+(bool("on")?"启用":"关闭")+"  "+(bool("shared")?"公开":"仅所有者")+" "+str("facing"),8,27,0xff8ad8b5);
+            if(str("kind").equals("beacon_tx")){
+                text(g,"信标频率：",8,66,0xffa9dfeb);
+                field("频率（Hz 或波段名）",8,76,w-16,20);
+                var fFreq=input;
+                button("应用频率",8,98,80,16,()->send("beacon_hz",fFreq.getValue()));
+                text(g,"信标报文（≤40 字，场强仪可见）：",8,120,0xffa9dfeb);
+                field("报文",8,130,w-16,40);
+                var fMsg=input;
+                button("应用报文",8,152,80,16,()->send("beacon_msg",fMsg.getValue()));
+            }
+            if(str("kind").equals("broadcast_station")){
+                text(g,"广播频率：",8,66,0xffa9dfeb);
+                field("频率（Hz 或波段名）",8,76,w-16,20);
+                var fFreq=input;
+                button("应用频率",8,98,80,16,()->send("bcast_hz",fFreq.getValue()));
+                text(g,"手持音乐唱片右键本方块放入；点下方按钮取回。",8,120,0xff9adbbd);
+                button("取出唱片",8,131,100,17,()->send("bcast_disc",""));
+            }
+            if(str("kind").equals("radio_telescope")){
+                int prog=num("obsProgress"),tot=Math.max(1,num("obsTotal"));
+                text(g,"深空观测："+(prog>0?"进行中 "+prog*100/tot+"%":"待机"),8,66,0xffa9dfeb);
+                text(g,"已发现脉冲星："+String.join("、",list("discovered")),8,79,0xffd6c38a);
+                button(prog>0?"停止观测":"开始观测（10 秒 · 耗电）",8,92,140,17,()->send(prog>0?"stop_observe":"observe",""));
+                var spec=str("deepSpec");
+                if(!spec.isEmpty()){int gx=8,gy=114;for(int i=0;i<spec.length();i++){int v=spec.charAt(i)-'0';int bh=Math.clamp(v,0,10);g.fill(gx+i*6,gy+60-bh*6,gx+i*6+4,gy+60,v>=8?0xff59d8ff:0xff2d6f96);}}
+            }
+            if(str("kind").equals("space_screen")){
+                var sp=data.has("space")?data.getAsJsonObject("space"):null;
+                if(sp!=null){
+                    text(g,String.format(java.util.Locale.ROOT,"太阳通量 %.1f · Kp %.1f · Ap %.1f",sp.get("sfi").getAsDouble(),sp.get("kp").getAsDouble(),sp.get("aIndex").getAsDouble()),8,66,0xffd6c38a);
+                    text(g,"极光状态："+(sp.get("aurora").getAsBoolean()?"★ 极光活跃（VHF 散射窗口开启）":"平静"),8,79,sp.get("aurora").getAsBoolean()?0xff7fe3b0:0xff8aa79a);
+                    text(g,"数据源："+sp.get("source").getAsString(),8,92,0xff8aa79a);
+                }
+            }
             if(bool("fixedAim")){
                 text(g,String.format(Locale.ROOT,"方位 %.1f°　仰角 %+.1f°　%s",real("fixedAz"),real("fixedEl"),bool("integralRod")?"内置避雷":""),8,66,0xffa9dfeb);
             }

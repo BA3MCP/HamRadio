@@ -61,6 +61,12 @@ public final class Device extends BlockEntity {
         return fixedClearance;
     }
     UUID owner, serial=UUID.randomUUID();
+    long beaconHz=0;String beaconMsg="EXPHAM";
+    long bcastHz=0;String disc="";
+    int observeTick;static final int OBS_TOTAL=200;
+    final java.util.LinkedHashSet<String> discovered=new java.util.LinkedHashSet<>();
+    String lastSpec="";
+    boolean needsPower(){return Set.of("beacon_tx","broadcast_station","radio_telescope","space_screen").contains(kind);}
     boolean shared=true, enabled=true;
     long energy, gen, relayPaidUntil;
     FeBridge.DevicePort fePort;
@@ -235,6 +241,8 @@ public final class Device extends BlockEntity {
         fixedAim=FixedAiming.supports(kind)&&i.getBooleanOr("fixed_aim",false)?FixedAiming.angles(i.getDoubleOr("fixed_az",0),i.getDoubleOr("fixed_el",0)):null;
         fixedClearance=Set.of();
         antennaHz=i.getLongOr("antenna_geometry_hz",0);antennaClear=i.getBooleanOr("antenna_clear",false);rotorActive=i.getBooleanOr("rotor_active",false);rotorEpoch=i.getLongOr("rotor_epoch",0);rotorAngle=i.getDoubleOr("rotor_angle",0);
+        if(needsPower()){beaconHz=i.getLongOr("beacon_hz",0);beaconMsg=i.getStringOr("beacon_msg","EXPHAM");bcastHz=i.getLongOr("bcast_hz",0);disc=i.getStringOr("disc","");observeTick=Math.clamp(i.getIntOr("observe_tick",0),0,OBS_TOTAL);
+            discovered.clear();for(var dt:i.listOrEmpty("discovered",net.minecraft.nbt.CompoundTag.CODEC))try{discovered.add(dt.getStringOr("id",""));}catch(RuntimeException ignored){}}
         tuner=i.getBooleanOr("tuner_installed",false);tuneFrequency=i.getLongOr("tuner_frequency",0);tuneAntenna=i.getStringOr("tuner_antenna","");tuneBand=i.getStringOr("tuner_band","");radialDroop=Math.clamp(i.getDoubleOr("radial_droop",22.5),10,45);
         polarMode=YagiDesign.isKind(kind)?Math.clamp(i.getIntOr("polar_mode",2),0,3):0;switchCh=Math.clamp(i.getIntOr("switch_ch",0),0,3);
         band=i.getStringOr("band",kind.equals("portable_hf")?"20 m":"");moreRf.clear();for(Link x:i.listOrEmpty("additional_rf",Link.CODEC)){if(x.length>0&&moreRf.size()<8)moreRf.add(migrateLink(x,true));} rf=i.read("rf",Link.CODEC).map(x->migrateLink(x,true)).orElse(null);power.clear();for(Link x:i.listOrEmpty("power",Link.CODEC)){if(x.length>0&&power.size()<MAX_LINKS)power.add(migrateLink(x,false));}
@@ -250,6 +258,8 @@ public final class Device extends BlockEntity {
         if(fixedAim!=null){o.putBoolean("fixed_aim",true);o.putDouble("fixed_az",fixedAim.az());o.putDouble("fixed_el",fixedAim.el());}
         if(antenna()){o.putLong("antenna_geometry_hz",antennaHz);o.putBoolean("antenna_clear",antennaClear);if(YagiDesign.isKind(kind))o.putInt("polar_mode",polarMode);}
         if(kind.equals("wind_turbine")){o.putBoolean("rotor_active",rotorActive);o.putLong("rotor_epoch",rotorEpoch);o.putDouble("rotor_angle",rotorAngle);}
+        if(needsPower()){o.putLong("beacon_hz",beaconHz);o.putString("beacon_msg",beaconMsg);o.putLong("bcast_hz",bcastHz);o.putString("disc",disc);o.putInt("observe_tick",observeTick);
+            if(!discovered.isEmpty()){var dl=o.list("discovered",net.minecraft.nbt.CompoundTag.CODEC);for(var g:discovered){var dt=new net.minecraft.nbt.CompoundTag();dt.putString("id",g);dl.add(dt);}}}
         if(tuner)o.putBoolean("tuner_installed",true);
         if(vectorMatch){o.putBoolean("match_vector",true);o.putDouble("match_re",matchRe);o.putDouble("match_im",matchIm);}
         if(tuneFrequency>0){o.putLong("tuner_frequency",tuneFrequency);o.putString("tuner_antenna",tuneAntenna);o.putString("tuner_band",tuneBand);}
@@ -270,6 +280,10 @@ public final class Device extends BlockEntity {
         LOADED.computeIfAbsent(l,k->new LinkedHashMap<>()).put(p,d);
         if(d.scheduledBurn>0&&l.getGameTime()>=d.scheduledBurn){d.scheduledBurn=0;d.burn(l);d.setChanged();}
         if(d.rotator!=null)d.rotator.step(l,d);
+        if(d.kind.equals("radio_telescope")&&d.observeTick>0){
+            if(d.consume(l,1)){d.observeTick++;if(d.observeTick>=OBS_TOTAL){d.observeTick=0;RadioServer.telescopeComplete(d);}}
+            else{d.observeTick=0;d.sync();}
+        }
         if(l.getGameTime()%20!=0){if(d.generator()||d.battery())FeBridge.pushReborn(l,d);return;}
         if(d.burnt!=d.getBlockState().getValue(DeviceBlock.BURNT)) l.setBlock(p,d.getBlockState().setValue(DeviceBlock.BURNT,d.burnt),Block.UPDATE_CLIENTS);
         if(d.power.removeIf(x->l.hasChunkAt(x.pos)&&peer(l,x)==null&&TowerB2Bridge.rotatorForLink(l,x)==null))d.setChanged();
@@ -322,8 +336,12 @@ public final class Device extends BlockEntity {
         if(battery())return "储能 "+energy+" / "+capacity+" FE";
         if(kind.equals("coax_selector"))return "公共端 IN 导通至通道 "+("ABCD".charAt(switchCh))+"（无源切换，插损约 0.15 dB）";
         if(generator())return "发电 "+gen+" FE/秒"+(kind.equals("solar_panel")?"  积灰效率 "+Math.round(100*WeatherPhysics.dust(dustAge/24000.0))+"%":"");
+        if(kind.equals("beacon_tx"))return "信标 "+(beaconHz>0?String.format(java.util.Locale.ROOT,"%.3f MHz",beaconHz/1e6):"未设频率")+" · 报文 "+beaconMsg;
+        if(kind.equals("broadcast_station"))return "广播 "+(bcastHz>0?String.format(java.util.Locale.ROOT,"%.3f MHz",bcastHz/1e6):"未设频率")+" · "+(disc.isEmpty()?"未放入唱片":"正在播放 "+disc);
+        if(kind.equals("radio_telescope"))return "射电望远镜 · 已发现脉冲星 "+discovered.size()+" / 3"+(observeTick>0?"  观测中 "+(observeTick*100/OBS_TOTAL)+"%":"");
+        if(kind.equals("space_screen"))return "空间天气屏";
         if(antennaEndpoint())return (band.isEmpty()?"未调谐":"谐振 "+band)+(obstruction==null?"":"  受阻："+obstruction.toShortString()+"（接线保留）")+("160 m".equals(band)&&!kind.equals("inverted_v_160")?"  请切回兼容短波，或使用 160 m 专用倒 V（接线保留）":"");
         return (available(l,1)?"已供电":"未供电")+(dock()?"  "+(docked.isEmpty()?"空座":docked.getHoverName().getString()):"");
     }
-    static boolean powerMatch(Device a, Device b){return a.battery()&&(b.radio()||b.dock()||b.generator())||b.battery()&&(a.radio()||a.dock()||a.generator());}
+    static boolean powerMatch(Device a, Device b){return a.battery()&&(b.radio()||b.dock()||b.generator()||b.needsPower())||b.battery()&&(a.radio()||a.dock()||a.generator()||b.needsPower());}
 }
