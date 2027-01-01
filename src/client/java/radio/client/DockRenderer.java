@@ -66,7 +66,6 @@ final class DockRenderer implements BlockEntityRenderer<Device,DockRenderer.Stat
             String modelKind=YagiDesign.isKind(d.kind)?"yagi":d.kind;
             if(!d.antennaClear||s.hz<=0){s.pieces.put("base",part(d,modelKind+"_marker"));return;}
             String suffix=s.burnt?"_burnt":"";
-            s.installedHeight=FixedAiming.height(d.kind,s.hz,d.fixedAim());
             // Fixed antennas used to snap to the new aim in a single frame, so aiming them at the moon
             // (or nudging) showed no visible rotation at all. Glide towards the target like a real motor.
             var key=d.getBlockPos().asLong();
@@ -75,8 +74,13 @@ final class DockRenderer implements BlockEntityRenderer<Device,DockRenderer.Stat
             double ta=d.fixedAim().az(),te=d.fixedAim().el();
             double da=Math.IEEEremainder(ta-sm[0],360),de=te-sm[1],step=1.0;
             if(Math.abs(da)<=step&&Math.abs(de)<=step){sm[0]=ta;sm[1]=te;}
-            else{sm[0]=RotatorGeometry.wrap(sm[0]+Math.copySign(Math.min(Math.abs(da),step),da));sm[1]=Math.clamp(sm[1]+Math.copySign(Math.min(Math.abs(de),step),de),-10,95);}
+            // No clamp here: FixedAiming validates el in [-90,90] server-side and the glide interpolates
+            // between two valid values — clamping to the rotator's mechanical range (-10..95) froze
+            // legitimately steep fixed antennas (dish pointing down from a wall) at -10.
+            else{sm[0]=RotatorGeometry.wrap(sm[0]+Math.copySign(Math.min(Math.abs(da),step),da));sm[1]=sm[1]+Math.copySign(Math.min(Math.abs(de),step),de);}
             s.yRot=-(float)sm[0];s.fixedEl=(float)sm[1];
+            // Mast lift follows the smoothed aim too, so pole length and antenna tilt move together.
+            s.installedHeight=FixedAiming.height(d.kind,s.hz,new RotatorGeometry.Aim(sm[0],sm[1]));
             s.pieces.put("mast",part(d,modelKind+"_installed_support"+suffix));
             s.pieces.put("head",part(d,modelKind+"_installed_head"+suffix));
             if(d.kind.equals("microwave_dish"))s.pieces.put("dish",part(d,"microwave_dish_reflector"+(s.burnt?"_burnt":"")));
