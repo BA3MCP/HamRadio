@@ -1,4 +1,4 @@
-# HamRadio 3.6.8
+# HamRadio 3.6.9
 
 Minecraft 内的多人业余无线电模拟模组，**模组缩写：`HMR`**（游戏内模组系统提示统一带 `[HMR] ` 前缀）。
 
@@ -29,6 +29,12 @@ Minecraft 内的多人业余无线电模拟模组，**模组缩写：`HMR`**（�
 ---
 
 ## 本版本更新
+
+### 3.6.9
+
+* **补齐 5 个方块的战利品表**：信标发射机（`beacon_tx`）、广播站（`broadcast_station`）、射电望远镜（`radio_telescope`）、空间天气屏（`space_screen`）此前没有 loot table，生存模式挖掉后物品直接丢失并在日志刷 Missing loot table；现与中继台同款（`part=0` 根方块掉落自身）。天线塔基座（`antenna_tower_base`）同样补上，小/中/大三种 profile 均掉落塔基座物品。
+* **CI 产物**：GitHub Actions 产物排除 `-sources` 源码 jar，只上传可安装的模组 jar。
+* **新增「手动发布」工作流**：Actions 页 Run workflow 输入版本号即自动构建、生成 Release 并附 jar 与 SHA-256（更新说明自动取 README 对应版本段落）。
 
 ### 3.6.8
 
