@@ -269,6 +269,8 @@
   "key.hamradio.cw_dit": "CW Paddle: Dit",
   "key.hamradio.cw_dah": "CW Paddle: Dah",
   "block.hamradio.beacon_tx": "Beacon Transmitter",
+  "item.hamradio.speaker": "Radio Speaker",
+  "block.hamradio.speaker": "Radio Speaker",
   "block.hamradio.broadcast_station": "Broadcast Station",
   "block.hamradio.radio_telescope": "Deep-Space Radio Telescope",
   "block.hamradio.space_screen": "Space Weather Screen",

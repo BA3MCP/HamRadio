@@ -214,8 +214,10 @@ final class RadioPanel extends Screen {
             button("停止发射",8+side,149,half-side,17,()->{SstvClient.cancel();send("release","");SstvClient.txStatus="已停止";});
             button("收听开关",rx,93,side-1,17,()->{listenSstv=!listenSstv;SstvClient.rxWanted=listenSstv;SstvClient.rxEnabled=listenSstv;});
             button("保存 PNG",rx+side,93,half-side,17,SstvClient::save);
-            button("接收模式 ‹",rx,115,side-1,17,()->cycleRx(-1));
-            button("接收模式 ›",rx+side,115,half-side,17,()->cycleRx(1));
+            int third=side/2-1;
+            button("‹",rx,115,third,17,()->cycleRx(-1));
+            button("›",rx+third+1,115,third,17,()->cycleRx(1));
+            button("打印地图",rx+side,115,half-side,17,RadioPanel::printSstv);
             int y=Math.max(178,h-38), width=Math.max(28,w-135);
             var dir=addRenderableWidget(new EditBox(font,left+8,top+y,width,17,Component.literal("导出目录")));
             dir.setMaxLength(800);dir.setValue(sstvDirDraft==null?SstvClient.exportDirectory.toString():sstvDirDraft);dir.setResponder(v->sstvDirDraft=v);
@@ -342,6 +344,13 @@ final class RadioPanel extends Screen {
     private void flushGrid(){if(gridDraft!=null&&(gridDelay>0||!Objects.equals(gridDraft,gridSent))){
         gridDelay=0;gridSent=gridDraft;HamClient.send("grid",gridDraft);
     }}
+    /** SSTV 接收图打印为 128x128 传真地图（服务端消耗 1 张纸）。 */
+    private static void printSstv(){
+        byte[] rgb=SstvClient.printRgb();
+        if(rgb==null){SstvClient.rxStatus="还没有可打印的接收图";return;}
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(new radio.Packets.PrintImage(rgb));
+        SstvClient.rxStatus="已发送打印（需 1 张纸）";
+    }
     private void cycleSstv(int direction){if(!SstvClient.active)sstvMode=Math.floorMod(sstvMode+direction,radio.audio.SstvModes.MODES.size());}
     private void cycleRx(int direction){sstvRxMode=Math.floorMod(sstvRxMode+1+direction,radio.audio.SstvModes.MODES.size()+1)-1;}
     private void bar(GuiGraphicsExtractor g,int x,int y,int width,double fraction,int color){

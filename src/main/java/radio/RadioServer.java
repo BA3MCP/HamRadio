@@ -430,6 +430,7 @@ final class RadioServer {
         });
         ServerPlayNetworking.registerGlobalReceiver(Packets.Control.TYPE,(pl,ctx)->control(ctx.player(),pl));
         ServerPlayNetworking.registerGlobalReceiver(Packets.TailImport.TYPE,(pl,ctx)->TailAudio.accept(ctx.player(),pl.pcm()));
+        ServerPlayNetworking.registerGlobalReceiver(Packets.PrintImage.TYPE,(pl,ctx)->FaxPrint.accept(ctx.player(),pl.rgb()));
         ServerPlayNetworking.registerGlobalReceiver(Packets.Voice.TYPE,(pl,ctx)->voice(ctx.player(),pl.data()));
         ServerLifecycleEvents.SERVER_STARTED.register(s->{radio.propagation.LiveSpaceWeather.serverStarted();SatelliteService.start();qsoInit(s);});
         ServerLifecycleEvents.SERVER_STOPPING.register(s->{for(ServerPlayer p:List.copyOf(s.getPlayerList().getPlayers()))closeSession(p,false,true);sessions.clear();radio.propagation.LiveSpaceWeather.serverStopping();});
@@ -1095,8 +1096,11 @@ final class RadioServer {
                     long carrier=via!=null?via.e.t.txHz():b.kind.equals("satellite")?SatelliteService.audioCarrier(tx,src):txf;
                     double offset=b.kind.equals("satellite")?Math.clamp(bestOffsetHz,-600.0,600.0):ChannelRules.offset(carrier,watch.hz(),tx.player.getUUID().hashCode(),rx.player.getUUID().hashCode(),0);
                     // SQ uses the summed channel's noise estimate, while each contributor keeps its own amplitude.
-                    if(radio.audio.ComplexMixer.allowed(offset))ServerPlayNetworking.send(rx.player,new Packets.ChannelFrame(data,watch.mode().ordinal(),source,slot,
-                        ChannelRules.gain(b.signal),(float)offset,false));
+                    float rxGain=ChannelRules.gain(b.signal);
+                    if(radio.audio.ComplexMixer.allowed(offset)){
+                        ServerPlayNetworking.send(rx.player,new Packets.ChannelFrame(data,watch.mode().ordinal(),source,slot,rxGain,(float)offset,false));
+                        SpeakerAudio.relay(rx.level(),rx.player.position(),data,watch.mode().ordinal(),slot,rxGain,(float)offset);
+                    }
                 }else ServerPlayNetworking.send(rx.player,new Packets.Audio(data,watch.mode().ordinal(),(float)Math.clamp((b.snr-2)/25,0,1)));
                 WebBridge.playerAudio(rx.player,data,watch.mode(),ChannelRules.gain(b.signal),(float)Math.clamp((b.snr-2)/25,0,1),watch.hz(),b.snr);
             }
@@ -1633,16 +1637,17 @@ final class RadioServer {
         if((src.rotator!=null&&!src.rotator.pathAvailable)||(dst.rotator!=null&&!dst.rotator.pathAvailable))
             return new Budget(signal,signal-noise,path,txLoss,rxLoss,kind,null);
         if(!skyOnly){
+            double blockLoss=BlockRf.penetration(level,src.pos,dst.pos,hz);
             if(RadioCatalog.hf(hz)&&ground){
                 var a=groundAt(level,src.pos);var b=groundAt(level,dst.pos);
                 boolean sea=a==RfDetail.Ground.SEA&&b==RfDetail.Ground.SEA;
                 path=RotatorPropagation.groundLoss(mhz,distance,sea)+(RfDetail.groundCorrection(a,mhz,distance)+RfDetail.groundCorrection(b,mhz,distance))*.5;
                 Vec3 horizontal=new Vec3(delta.x,0,delta.z).normalize();
-                signal=base+src.gain(horizontal)+dst.gain(horizontal.scale(-1))-path-(!src.vertical()||!dst.vertical()?14:0);
+                signal=base+src.gain(horizontal)+dst.gain(horizontal.scale(-1))-path-(!src.vertical()||!dst.vertical()?14:0)-blockLoss;
                 kind="surface";
             }else{
                 double rain=level.isRaining()?RfDetail.rainLoss(mhz,distance,level.isThundering(),Math.asin(Math.clamp(direction.y,-1,1)),src.vertical()):0;
-                path=LinkMath.directPath(mhz,distance,Math.hypot(delta.x,delta.z)*scale,radioHeight(level,src.pos),radioHeight(level,dst.pos),occlusion(level,src.pos,dst.pos),rain);
+                path=LinkMath.directPath(mhz,distance,Math.hypot(delta.x,delta.z)*scale,radioHeight(level,src.pos),radioHeight(level,dst.pos),occlusion(level,src.pos,dst.pos),rain)+blockLoss;
                 double blocked=path-RadioPhysics.freeSpace(mhz,distance)-rain;
                 signal=LinkMath.received(watts,txLoss,rxLoss,src.gain(direction),dst.gain(direction.scale(-1)),path,polarizationLoss(src,dst,direction)+coupled);
                 kind=blocked>=2.7?"obstructed":"direct";

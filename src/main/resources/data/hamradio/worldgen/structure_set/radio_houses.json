@@ -1,0 +1,14 @@
+{
+  "structures": [
+    {
+      "structure": "hamradio:radio_house",
+      "weight": 1
+    }
+  ],
+  "placement": {
+    "type": "minecraft:random_spread",
+    "salt": 73912027,
+    "separation": 10,
+    "spacing": 44
+  }
+}

@@ -1,0 +1,99 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "rolls": {
+        "type": "minecraft:uniform",
+        "min": 2,
+        "max": 5
+      },
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "name": "hamradio:radiosonde",
+          "weight": 4
+        },
+        {
+          "type": "minecraft:item",
+          "name": "hamradio:coax_reel",
+          "weight": 8
+        },
+        {
+          "type": "minecraft:item",
+          "name": "hamradio:power_wire_reel",
+          "weight": 6
+        },
+        {
+          "type": "minecraft:item",
+          "name": "hamradio:field_meter",
+          "weight": 4
+        },
+        {
+          "type": "minecraft:item",
+          "name": "hamradio:antenna_analyzer",
+          "weight": 3
+        },
+        {
+          "type": "minecraft:item",
+          "name": "hamradio:antenna_tuner",
+          "weight": 3
+        },
+        {
+          "type": "minecraft:item",
+          "name": "hamradio:coax_selector",
+          "weight": 3
+        },
+        {
+          "type": "minecraft:item",
+          "name": "hamradio:helix23",
+          "weight": 2
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:iron_ingot",
+          "weight": 10,
+          "functions": [
+            {
+              "function": "minecraft:set_count",
+              "count": {
+                "type": "minecraft:uniform",
+                "min": 2,
+                "max": 6
+              }
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:copper_ingot",
+          "weight": 10,
+          "functions": [
+            {
+              "function": "minecraft:set_count",
+              "count": {
+                "type": "minecraft:uniform",
+                "min": 2,
+                "max": 6
+              }
+            }
+          ]
+        },
+        {
+          "type": "minecraft:item",
+          "name": "minecraft:paper",
+          "weight": 8,
+          "functions": [
+            {
+              "function": "minecraft:set_count",
+              "count": {
+                "type": "minecraft:uniform",
+                "min": 2,
+                "max": 8
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

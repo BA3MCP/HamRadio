@@ -119,6 +119,29 @@ final class SstvClient {
         try{g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);g.drawImage(image,0,0,w,h,null);}finally{g.dispose();}
         return new Preview(w,h,thumb.getRGB(0,0,w,h,null,0,w));
     }
+    /** 把最近一次完整接收的 SSTV 图像缩放成 128x128 RGB 字节（传真打印用）；无图返回 null。 */
+    static byte[] printRgb(){
+        var img=last;
+        BufferedImage src=img!=null?img.pixels():null;
+        if(src==null){
+            var p=outputPreview;
+            if(p==null)return null;
+            src=new BufferedImage(p.width(),p.height(),BufferedImage.TYPE_INT_RGB);
+            src.setRGB(0,0,p.width(),p.height(),p.pixels(),0,p.width());
+        }
+        var out=new BufferedImage(128,128,BufferedImage.TYPE_INT_RGB);
+        var g=out.createGraphics();
+        try{
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,java.awt.RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.drawImage(src,0,0,128,128,null);
+        }finally{g.dispose();}
+        int[] px=out.getRGB(0,0,128,128,null,0,128);
+        byte[] rgb=new byte[128*128*3];
+        for(int i=0;i<px.length;i++){
+            rgb[i*3]=(byte)(px[i]>>16);rgb[i*3+1]=(byte)(px[i]>>8);rgb[i*3+2]=(byte)px[i];
+        }
+        return rgb;
+    }
     static void setDirectory(String value){FILES.execute(()->{
         try{
             Path path=value.isBlank()?DEFAULT:Path.of(value).toAbsolutePath().normalize();

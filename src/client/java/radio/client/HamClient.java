@@ -71,7 +71,7 @@ public final class HamClient implements ClientModInitializer {
             if(s.op().equals("open"))client.gui.setScreen(new RadioPanel(data));
             else if(client.gui.screen() instanceof RadioPanel p){if(s.op().equals("closed")){client.gui.setScreen(null);if(client.player!=null)client.player.sendOverlayMessage(Component.literal("电台、手咪或端点已不可用。"));}else p.update(data);}
         });
-        ClientPlayNetworking.registerGlobalReceiver(Packets.ChannelFrame.TYPE,(p,ctx)->{if(ctx.client().gui.screen() instanceof RadioPanel||hasRadio(ctx.client()))AUDIO.play(p);});
+        ClientPlayNetworking.registerGlobalReceiver(Packets.ChannelFrame.TYPE,(p,ctx)->{boolean speaker=(p.source()&radio.SpeakerAudio.SPEAKER_BIT)!=0;if(speaker||ctx.client().gui.screen() instanceof RadioPanel||hasRadio(ctx.client()))AUDIO.play(p);});
         ClientPlayNetworking.registerGlobalReceiver(Packets.Audio.TYPE,(p,ctx)->{if(ctx.client().gui.screen() instanceof RadioPanel||hasRadio(ctx.client()))AUDIO.play(p);});
         ClientPlayNetworking.registerGlobalReceiver(Packets.TailPlay.TYPE,(p,ctx)->AUDIO.tail(p.pcm()));
         ClientPlayConnectionEvents.DISCONNECT.register((handler,client)->{WaveVision.stop(client);MeteorVision.clear();AuroraView.clear();BroadcastAudio.stop();SondeView.clear();AUDIO.stop();AUDIO.overload=0;AUDIO.nb=false;AUDIO.tap.setActive(false,0,-130);SstvClient.cancel();SstvClient.rxEnabled=false;CwKeyer.arm(false);AntennaPreview.preview=null;SkyCorners.target=null;wasHeld=wasMorse=false;});

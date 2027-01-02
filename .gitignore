@@ -8,6 +8,9 @@ run/
 remappedSrc/
 .fabric/
 
+# 构建输出（Gradle/IDE 的 bin 目录）
+bin/
+
 # IDE
 .idea/
 *.iml

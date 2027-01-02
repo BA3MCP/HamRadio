@@ -56,12 +56,20 @@ public final class Packets {
         static final StreamCodec<RegistryFriendlyByteBuf,TailPlay> CODEC=StreamCodec.of((b,p)->b.writeByteArray(p.pcm),b->new TailPlay(b.readByteArray(TailImport.LIMIT)));
         @Override public Type<TailPlay> type(){return TYPE;}
     }
+    /** 传真打印：客户端 SSTV 接收图缩成 128x128 RGB（49152 字节）。 */
+    public record PrintImage(byte[] rgb) implements CustomPacketPayload {
+        public static final int SIZE=128*128*3;
+        public static final Type<PrintImage> TYPE=new Type<>(HamRadio.id("print_image"));
+        static final StreamCodec<RegistryFriendlyByteBuf,PrintImage> CODEC=StreamCodec.of((b,p)->b.writeByteArray(p.rgb),b->new PrintImage(b.readByteArray(SIZE)));
+        @Override public Type<PrintImage> type(){return TYPE;}
+    }
     static void init(){
         PayloadTypeRegistry.serverboundPlay().register(TailImport.TYPE,TailImport.CODEC);PayloadTypeRegistry.clientboundPlay().register(TailPlay.TYPE,TailPlay.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(Placement.TYPE,Placement.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(ChannelFrame.TYPE,ChannelFrame.CODEC);
         PayloadTypeRegistry.serverboundPlay().register(Control.TYPE,Control.CODEC);PayloadTypeRegistry.serverboundPlay().register(Voice.TYPE,Voice.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(State.TYPE,State.CODEC);PayloadTypeRegistry.clientboundPlay().register(Audio.TYPE,Audio.CODEC);
+        PayloadTypeRegistry.serverboundPlay().register(PrintImage.TYPE,PrintImage.CODEC);
     }
     // 16 bit signed PCM compressed to an 8 bit sample. No audio stored or written to disk.
     public static byte encode(int x){return (byte)(Math.signum(x)*Math.round(127*Math.log1p(255*Math.abs((double)x)/32768)/Math.log(256)));}
